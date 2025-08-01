@@ -1,0 +1,149 @@
+import os, sys, time, argparse, json
+from multiprocessing import Pool
+import numpy as np
+import torch
+
+from calc_dpred import calculate_dpred
+from calculate import cost_function, do_random_search, fit_pfact
+from kint import calculate_kint_for_sequence
+from read import read_assignments, read_configuration, read_dexp, read_pfact, read_seq
+from write import write_diff, write_dpred, write_pfact
+from logger import log
+
+def build_assignment_matrix(assignments_list, num_residues):
+    num_peptides = len(assignments_list)
+    pep_map = np.zeros((num_peptides, num_residues), dtype=np.float32)
+    for i, row in enumerate(assignments_list):
+        start_res_idx = int(row[1]) - 1
+        end_res_idx = int(row[2])
+        if start_res_idx >= 0 and end_res_idx <= num_residues:
+            pep_map[i, start_res_idx:end_res_idx] = 1.0
+    return pep_map
+
+def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
+        harmonic_term, output_file, tolerance, weights, pH, temperature,
+        seq, res1, resn, use_torch, torch_opts):
+    log.info(f"Running ExPfact, output name: {output_file}")
+    if use_torch:
+        log.info(f"Using PyTorch backend on device: {torch_opts.get('device', 'cpu')}")
+
+    pfactor_filter = {x for ass in assignments for x in range(int(ass[1] + 1), int(ass[2]) + 1)}
+    for ass in assignments:
+        if ass[1] < min(pfactor_filter, default=1):
+            pfactor_filter.add(ass[1])
+    kint, prolines = calculate_kint_for_sequence(res1, resn, seq, temperature, pH)
+    num_residues = len(kint)
+    if not pfact:
+        if random_steps:
+            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, seed=None)
+            init_array = rand_output[min(rand_output.keys())]
+        else:
+            init_array = [1 if i not in prolines or i == 0 or i + 1 in pfactor_filter else -1 for i in range(num_residues)]
+    else:
+        init_array = read_pfact(pfact)
+    bounds = [ (1e-5, 30) if x >= 0 else (-1, -1) for x in init_array ]
+    if use_torch:
+        assignment_arg = build_assignment_matrix(assignments, num_residues)
+    else:
+        assignment_arg = assignments
+    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, use_torch=use_torch, torch_opts=torch_opts)
+    write_pfact(pfit.x, output_file)
+    dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments)
+    write_dpred(output_file, dpred_numpy, time_points)
+    write_diff(output_file, dpred_numpy, dexp)
+    score_harm = cost_function(pfit.x, dexp, time_points, assignments, harmonic_term, kint, weights)
+    score_no_harm = cost_function(pfit.x, dexp, time_points, assignments, 0.0, kint, weights)
+    print(f"Final cost function (with harm): {score_harm}")
+    print(f"Final cost function (no harm): {score_no_harm}")
+
+
+def main(argv):
+    log.info("Running exPfact.py")
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--base")
+    parser.add_argument("--dexp")
+    parser.add_argument("--ass")
+    parser.add_argument("--pfact")
+    parser.add_argument("--weights")
+    parser.add_argument("--out")
+    parser.add_argument("--times")
+    parser.add_argument("--tol")
+    parser.add_argument("--harm")
+    parser.add_argument("--rand")
+    parser.add_argument("--temp")
+    parser.add_argument("--pH")
+    parser.add_argument("--seq")
+    parser.add_argument("--rep")
+    parser.add_argument("--ncores")
+    parser.add_argument("--torch", action="store_true", help="Use PyTorch Entropy-SGD optimiser")
+    parser.add_argument("--torch_opts", type=str, help="JSON string of Entropy-SGD hyper-params")
+    parser.add_argument("--force-cpu", action="store_true", help="Force CPU usage even if a GPU is available")
+
+
+    if len(argv) > 0 and argv[0].endswith(".json"):
+        with open(argv[0], 'r') as f:
+            config = json.load(f)
+        opts = None
+    else:
+        opts = parser.parse_args(argv)
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, }
+        if opts.dexp:
+            dexp_data, times_data = read_dexp(opts.dexp)
+            config["dexp"] = dexp_data
+            config["times"] = times_data
+        if opts.weights:
+            config["weights"] = read_dexp(opts.weights)[0]
+        else:
+            config["weights"] = None
+        if opts.seq:
+            config["sequence"] = read_seq(opts.seq)
+            config["res1"] = 1
+            config["resn"] = len(config["sequence"])
+
+    if opts:
+        config["use_torch"] = bool(opts.torch)
+        config["torch_opts"] = json.loads(opts.torch_opts) if opts.torch_opts else {}
+        config["force_cpu"] = bool(opts.force_cpu)
+    else:
+        config.setdefault("use_torch", False)
+        config.setdefault("torch_opts", {})
+        config.setdefault("force_cpu", False)
+
+
+    if config["use_torch"]:
+        if not config["force_cpu"] and torch.cuda.is_available():
+            device = "cuda"
+            log.info("CUDA is available. The PyTorch backend will run on the GPU.")
+        else:
+            device = "cpu"
+            log.info("The PyTorch backend will run on the CPU.")
+        
+
+        config["torch_opts"].setdefault("device", device)
+
+    assignments = read_assignments(config["assignments"])
+    args = []
+    for i in range(1, config["n_rep"] + 1):
+        out_name = f"{config['output']}{i}" if config["n_rep"] > 1 else config["output"]
+        args.append((
+            config.get("base"), config.get("dexp"), assignments, config.get("pfact"),
+            config.get("random_search_steps"), config.get("times"), config.get("harmonic_factor"),
+            out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
+            config.get("temperature"), config.get("sequence"), config.get("res1"),
+            config.get("resn"), config.get("use_torch"), config.get("torch_opts"),
+        ))
+
+    tic = time.time()
+    log.info("ExPfact starts")
+    if config["use_torch"] and config["torch_opts"].get("device") == "cuda":
+        torch.multiprocessing.set_start_method('spawn', force=True)
+
+    with Pool(config["n_cores"]) as pool:
+        pool.starmap(run, args)
+    log.info(f"ExPfact ends, total time: {time.time() - tic:.3f} s")
+
+if __name__ == "__main__":
+    if len(sys.argv) == 1:
+        print(__doc__)
+        sys.exit(1)
+    main(sys.argv[1:])
