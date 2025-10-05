@@ -1,8 +1,0 @@
---- Data Generation Configuration ---
-Generation Time: 2025-07-28 14:20:58
-Sequence Length: 150
-Random Seed: 42
-Peptide Generation Mode: Random
-Min Peptide Length: 3
-Max Peptide Length: 7
-Number of Peptides: 120
