@@ -1,0 +1,206 @@
+"""
+ExPfact Suite GUI - Main Window
+
+This module defines the main window of the application, ExPfactGUI.
+It sets up the main structure including the tabbed interface, the log output area,
+and the status bar. It also contains the core logic for running external Python
+scripts as subprocesses and handling their output. The individual tabs are
+imported from the 'tabs' module and added to the main window's tab widget.
+"""
+
+import sys
+import os
+import json
+from PyQt6.QtWidgets import (
+    QMainWindow, QTabWidget, QWidget, QVBoxLayout,
+    QTextEdit, QMessageBox, QStatusBar, QFileDialog, QPushButton
+)
+from PyQt6.QtCore import QProcess, pyqtSignal, QProcessEnvironment
+
+# We will move the tab classes into these new files.
+from tabs.expfact_tab import ExpfactTab
+from tabs.md2pfact_tab import MD2PfactTab
+from tabs.pfact2dpred_tab import Pfact2DpredTab
+from tabs.isotopes_tab import IsotopesTab
+from tabs.utilities_tab import UtilitiesTab
+
+# --- NEW Global Configuration and Path Setup ---
+# This logic determines the correct paths whether running as a script or a frozen app.
+if getattr(sys, 'frozen', False):
+    # If the application is run as a bundle, the PyInstaller bootloader
+    # extends the sys module by a flag frozen=True and sets the sys._MEIPASS
+    # attribute to the path of the temporary folder.
+    PROJECT_ROOT = sys._MEIPASS
+    GUI_APP_LOCATION = PROJECT_ROOT
+else:
+    # Running as a normal .py script
+    GUI_APP_LOCATION = os.path.dirname(os.path.abspath(__file__))
+    PROJECT_ROOT = os.path.dirname(GUI_APP_LOCATION)
+
+# These paths will now be correct in both modes
+RESULTS_DIR = os.path.join(PROJECT_ROOT, 'results')
+SCRIPT_DIR = os.path.join(PROJECT_ROOT, 'python')
+
+# Ensure the results directory exists and change the working directory
+os.makedirs(RESULTS_DIR, exist_ok=True)
+os.chdir(RESULTS_DIR)
+
+def get_script_path(script_name):
+    """Constructs the full path to a script in the SCRIPT_DIR."""
+    return os.path.join(SCRIPT_DIR, script_name)
+
+# --- Main Application Window ---
+class ExPfactGUI(QMainWindow):
+    """
+    The main window class for the ExPfact Suite GUI.
+
+    This class orchestrates the main user interface, including the tabbed
+    layout for different tools. It provides shared functionality for all tabs,
+    such as running external processes and displaying log messages.
+    """
+    processFinishedWithJson = pyqtSignal(dict)
+
+    def __init__(self):
+        super().__init__()
+        self.setWindowTitle("ExPfact Suite GUI")
+        self.setGeometry(100, 100, 850, 800)
+
+        self.process = None
+        self.process_output_buffer = ""
+
+        self.central_widget = QWidget()
+        self.setCentralWidget(self.central_widget)
+        self.main_layout = QVBoxLayout(self.central_widget)
+
+        self.tab_widget = QTabWidget()
+        self.main_layout.addWidget(self.tab_widget)
+
+        # Instantiate and add tabs
+        self.expfact_tab = ExpfactTab(self)
+        self.md2pfact_tab = MD2PfactTab(self)
+        self.pfact2dpred_tab = Pfact2DpredTab(self)
+        self.isotopes_tab = IsotopesTab(self)
+        self.utilities_tab = UtilitiesTab(self)
+
+        self.tab_widget.addTab(self.expfact_tab, "ExPfact Fitting")
+        self.tab_widget.addTab(self.md2pfact_tab, "MD to Pfact")
+        self.tab_widget.addTab(self.pfact2dpred_tab, "Pfact to Dpred")
+        self.tab_widget.addTab(self.isotopes_tab, "Isotopic Envelopes")
+        self.tab_widget.addTab(self.utilities_tab, "Utilities")
+
+        # Connect signals between tabs for cross-communication
+        self.expfact_tab.prefixChanged.connect(
+            self.utilities_tab.update_desc_stats_prefix
+        )
+
+        self.log_output_area = QTextEdit()
+        self.log_output_area.setReadOnly(True)
+        self.log_output_area.setFontFamily("monospace")
+        self.main_layout.addWidget(self.log_output_area, 1)
+
+        self.status_bar = QStatusBar()
+        self.setStatusBar(self.status_bar)
+        self.status_bar.showMessage("ExPfact Suite GUI Ready.")
+
+    def _log_message(self, message, is_error=False):
+        """Appends a message to the log area."""
+        if is_error:
+            self.log_output_area.append(f"<font color='red'><b>ERROR:</b> {message.strip()}</font>")
+        else:
+            self.log_output_area.append(message.strip())
+        self.log_output_area.ensureCursorVisible()
+
+    def _browse_file(self, line_edit, caption="Open File", file_filter="All Files (*.*)"):
+        """Opens a file dialog and sets the selected file path to a line edit."""
+        file_name, _ = QFileDialog.getOpenFileName(self, caption, "", file_filter)
+        if file_name:
+            line_edit.setText(file_name)
+
+    def _browse_multiple_files(self, list_widget, caption="Open Files", file_filter="All Files (*.*)"):
+        """Opens a file dialog for multiple files and adds them to a list widget."""
+        file_names, _ = QFileDialog.getOpenFileNames(self, caption, "", file_filter)
+        if file_names:
+            for name in file_names:
+                list_widget.addItem(name)
+
+    def _run_script(self, script_name, args_list):
+        """
+        Executes a given script as an external process in a clean environment.
+        """
+        if self.process and self.process.state() == QProcess.ProcessState.Running:
+            QMessageBox.warning(self, "Process Busy", "Another process is already running.")
+            return
+        full_script_path = get_script_path(script_name)
+        if not os.path.exists(full_script_path):
+            self._log_message(f"Script not found: {full_script_path}", is_error=True)
+            self.status_bar.showMessage(f"Error: Script not found: {script_name}")
+            return
+
+        self.process_output_buffer = ""
+        self.process = QProcess(self)
+        self.process.setProcessChannelMode(QProcess.ProcessChannelMode.MergedChannels)
+        self.process.readyReadStandardOutput.connect(self._handle_stdout)
+        self.process.finished.connect(self._process_finished)
+
+        # Create a clean environment to shield the subprocess from potentially
+        # conflicting variables like PYTHONPATH from the parent terminal.
+        env = QProcessEnvironment.systemEnvironment()
+        env.remove("PYTHONPATH")
+        env.remove("PYTHONHOME")
+        self.process.setProcessEnvironment(env)
+
+        executable_path = sys.executable
+        command_display = f"{os.path.basename(executable_path)} {os.path.basename(full_script_path)} {' '.join(args_list)}"
+        self._log_message(f"<b>--- Running Command ---</b>\n{command_display}\n<b>--- Live Output ---</b>")
+        self.status_bar.showMessage(f"Running {script_name}...")
+        self._toggle_run_buttons(enable=False)
+        self.process.start(executable_path, [full_script_path] + args_list)
+
+    def _toggle_run_buttons(self, enable=True):
+        """Enables or disables all 'run' buttons across the application."""
+        buttons = self.findChildren(QPushButton)
+        for button in buttons:
+            if "run_" in button.objectName().lower():
+                button.setEnabled(enable)
+
+    def _handle_stdout(self):
+        """Reads and logs output from the running process."""
+        data = self.process.readAllStandardOutput().data().decode(errors='ignore')
+        self.process_output_buffer += data
+        if data.strip() and "{" not in data and "}" not in data:
+            self._log_message(data)
+
+    def _process_finished(self, exit_code, exit_status):
+        """Handles the completion of the external process."""
+        self._toggle_run_buttons(enable=True)
+        final_message = "Process completed."
+        is_error = False
+        if exit_status == QProcess.ExitStatus.CrashExit:
+            final_message = "Process crashed."
+            is_error = True
+        elif exit_code != 0:
+            final_message = f"Process failed (code: {exit_code})."
+            is_error = True
+
+        self._log_message(f"<b>--- {'Error' if is_error else 'Process finished successfully'} ---</b>", is_error=is_error)
+        self.status_bar.showMessage(final_message)
+
+        json_output = None
+        if not is_error and self.process_output_buffer:
+            try:
+                start_brace = self.process_output_buffer.find('{')
+                end_brace = self.process_output_buffer.rfind('}')
+                if start_brace != -1 and end_brace != -1:
+                    json_str = self.process_output_buffer[start_brace:end_brace+1]
+                    json_output = json.loads(json_str)
+                if isinstance(json_output, dict) and "error" in json_output:
+                    self._log_message(json_output["error"], is_error=True)
+                    self.process = None
+                    return
+            except (json.JSONDecodeError, TypeError):
+                pass
+
+        if json_output: 
+            self.processFinishedWithJson.emit(json_output)
+
+        self.process = None

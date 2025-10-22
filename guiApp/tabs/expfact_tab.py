@@ -1,0 +1,336 @@
+"""
+ExPfact Suite GUI - ExPfact Fitting Tab
+
+This module defines the user interface and logic for the 'ExPfact Fitting' tab.
+It allows users to set up and run the main exPfact.py script by providing
+input files, setting general parameters, and configuring the optimization backend
+(Scipy or PyTorch).
+"""
+import os
+import json
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
+    QPushButton, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox,
+    QGroupBox, QRadioButton, QMessageBox
+)
+from PyQt6.QtCore import pyqtSignal
+
+class ExpfactTab(QWidget):
+    """
+    A QWidget that provides the user interface for running exPfact.py.
+    """
+    prefixChanged = pyqtSignal(str)
+
+    def __init__(self, main_window):
+        super().__init__()
+        self.main_window = main_window
+        self._setup_ui()
+
+    def _setup_ui(self):
+        """Initializes and lays out the UI components for this tab."""
+        main_layout = QVBoxLayout(self)
+
+        input_group = self._create_input_group()
+        general_group = self._create_general_group()
+        init_group = self._create_init_group()
+        optimizer_group = self._create_optimizer_group()
+
+        run_button = QPushButton("Run ExPfact Fitting")
+        run_button.setObjectName("run_button_expfact")
+        run_button.clicked.connect(self._run_expfact_fitting)
+
+        main_layout.addWidget(input_group)
+        main_layout.addWidget(general_group)
+        main_layout.addWidget(init_group)
+        main_layout.addWidget(optimizer_group)
+        main_layout.addWidget(run_button)
+        main_layout.addStretch()
+
+    def _create_input_group(self):
+        """Creates the 'Input Files' group box."""
+        group = QGroupBox("Input Files")
+        form = QFormLayout(group)
+        self.expfact_dexp_edit = QLineEdit()
+        self.expfact_ass_edit = QLineEdit()
+        self.expfact_seq_edit = QLineEdit()
+
+        hb_dexp = QHBoxLayout()
+        hb_dexp.addWidget(self.expfact_dexp_edit)
+        hb_dexp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.expfact_dexp_edit, "Dexp File")))
+        form.addRow("Dexp File (--dexp):", hb_dexp)
+
+        hb_ass = QHBoxLayout()
+        hb_ass.addWidget(self.expfact_ass_edit)
+        hb_ass.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.expfact_ass_edit, "Assignments File")))
+        form.addRow("Assignments File (--ass):", hb_ass)
+
+        hb_seq = QHBoxLayout()
+        hb_seq.addWidget(self.expfact_seq_edit)
+        hb_seq.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.expfact_seq_edit, "Sequence File")))
+        form.addRow("Sequence File (--seq):", hb_seq)
+        return group
+
+    def _create_general_group(self):
+        """Creates the 'General Settings' group box."""
+        group = QGroupBox("General Settings")
+        form = QFormLayout(group)
+        self.expfact_temp_spin = QDoubleSpinBox()
+        self.expfact_temp_spin.setRange(0, 500)
+        self.expfact_temp_spin.setValue(300)
+        self.expfact_ph_spin = QDoubleSpinBox()
+        self.expfact_ph_spin.setRange(0, 14)
+        self.expfact_ph_spin.setValue(7.0)
+        self.expfact_penalty_spin = QDoubleSpinBox()
+        self.expfact_penalty_spin.setDecimals(10)
+        self.expfact_penalty_spin.setSingleStep(1e-9)
+        self.expfact_penalty_spin.setValue(0)
+        self.expfact_rep_spin = QSpinBox()
+        self.expfact_rep_spin.setRange(1, 500)
+        self.expfact_rep_spin.setValue(20)
+        self.expfact_ncores_spin = QSpinBox()
+        self.expfact_ncores_spin.setRange(1, os.cpu_count() or 1)
+        self.expfact_ncores_spin.setValue(os.cpu_count() or 1)
+        self.expfact_out_edit = QLineEdit("expfact_out")
+        self.expfact_out_edit.textChanged.connect(self.prefixChanged.emit)
+
+        form.addRow("Temperature (--temp, K):", self.expfact_temp_spin)
+        form.addRow("pH (--pH):", self.expfact_ph_spin)
+        form.addRow("Harmonic Penalty (--harm):", self.expfact_penalty_spin)
+        form.addRow("Replicates (--rep):", self.expfact_rep_spin)
+        form.addRow("Number of Cores (--ncores):", self.expfact_ncores_spin)
+        form.addRow("Output File Prefix (--out):", self.expfact_out_edit)
+        return group
+
+    def _create_init_group(self):
+        """Creates the 'Initialization' group box."""
+        group = QGroupBox("Initialization")
+        form = QFormLayout(group)
+
+        self.expfact_pfact_cb = QCheckBox("Enable Initial Pfact File")
+        self.expfact_pfact_edit = QLineEdit()
+        self.expfact_pfact_edit.setEnabled(False)
+        pfact_browse_btn = QPushButton("Browse...")
+        pfact_browse_btn.setEnabled(False)
+        self.expfact_pfact_cb.toggled.connect(self.expfact_pfact_edit.setEnabled)
+        self.expfact_pfact_cb.toggled.connect(pfact_browse_btn.setEnabled)
+        pfact_browse_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_pfact_edit, "Pfact File"))
+        hb_pfact = QHBoxLayout()
+        hb_pfact.addWidget(self.expfact_pfact_edit)
+        hb_pfact.addWidget(pfact_browse_btn)
+        form.addRow(self.expfact_pfact_cb, hb_pfact)
+
+        self.expfact_rand_cb = QCheckBox("Enable Random Search")
+        self.expfact_rand_cb.setChecked(False)
+        self.expfact_rand_spin = QSpinBox()
+        self.expfact_rand_spin.setRange(0, 100000)
+        self.expfact_rand_spin.setValue(1000)
+        self.expfact_rand_spin.setEnabled(False)
+        self.expfact_rand_cb.toggled.connect(self.expfact_rand_spin.setEnabled)
+        form.addRow(self.expfact_rand_cb, self.expfact_rand_spin)
+        return group
+
+    def _create_optimizer_group(self):
+        """Creates the 'Optimizer Backend' group box."""
+        group = QGroupBox("Optimizer Backend")
+        layout = QVBoxLayout(group)
+        self.scipy_radio = QRadioButton("Scipy (L-BFGS-B)")
+        self.torch_radio = QRadioButton("PyTorch (Entropy-SGD)")
+        self.scipy_radio.setChecked(True)
+        radio_hbox = QHBoxLayout()
+        radio_hbox.addWidget(self.scipy_radio)
+        radio_hbox.addWidget(self.torch_radio)
+        layout.addLayout(radio_hbox)
+
+        self.scipy_params_box = QGroupBox("Scipy Parameters")
+        scipy_form = QFormLayout(self.scipy_params_box)
+        self.expfact_tol_spin = QDoubleSpinBox()
+        self.expfact_tol_spin.setDecimals(10)
+        self.expfact_tol_spin.setSingleStep(1e-9)
+        self.expfact_tol_spin.setValue(1e-8)
+        scipy_form.addRow("Tolerance (--tol):", self.expfact_tol_spin)
+        layout.addWidget(self.scipy_params_box)
+
+        self._create_torch_params_box(layout)
+        self.torch_params_box.setVisible(False)
+        self.scipy_radio.toggled.connect(self.scipy_params_box.setVisible)
+        self.torch_radio.toggled.connect(self.torch_params_box.setVisible)
+        return group
+
+    def _create_torch_params_box(self, parent_layout):
+        """Creates the group box for PyTorch parameters."""
+        self.torch_params_box = QGroupBox("PyTorch (Entropy-SGD) Parameters")
+        main_torch_layout = QVBoxLayout(self.torch_params_box)
+        basic_params_form = QFormLayout()
+        self.torch_n_outer_spin = QSpinBox()
+        self.torch_n_outer_spin.setRange(100, 100000)
+        self.torch_n_outer_spin.setValue(4000)
+        self.torch_L_spin = QSpinBox()
+        self.torch_L_spin.setRange(1, 100)
+        self.torch_L_spin.setValue(15)
+        self.torch_lr_spin = QDoubleSpinBox()
+        self.torch_lr_spin.setDecimals(4)
+        self.torch_lr_spin.setSingleStep(0.1)
+        self.torch_lr_spin.setValue(1.0)
+        self.torch_eta_spin = QDoubleSpinBox()
+        self.torch_eta_spin.setDecimals(4)
+        self.torch_eta_spin.setSingleStep(0.1)
+        self.torch_eta_spin.setValue(0.5)
+        self.torch_clip_spin = QDoubleSpinBox()
+        self.torch_clip_spin.setDecimals(2)
+        self.torch_clip_spin.setSingleStep(0.1)
+        self.torch_clip_spin.setValue(0.0)
+        self.torch_force_cpu_cb = QCheckBox("Force CPU (even if GPU available)")
+
+        basic_params_form.addRow("Outer Iterations:", self.torch_n_outer_spin)
+        basic_params_form.addRow("Langevin Steps (L):", self.torch_L_spin)
+        basic_params_form.addRow("Outer Learning Rate (η):", self.torch_lr_spin)
+        basic_params_form.addRow("Inner SGLD Step (η'):", self.torch_eta_spin)
+        basic_params_form.addRow("Gradient Clip Value:", self.torch_clip_spin)
+        basic_params_form.addRow(self.torch_force_cpu_cb)
+        main_torch_layout.addLayout(basic_params_form)
+
+        gamma_group = QGroupBox("Gamma (γ) Schedule")
+        gamma_layout = QFormLayout(gamma_group)
+        self.gamma_schedule_combo = QComboBox()
+        self.gamma_schedule_combo.addItems(["Fixed", "Hybrid Two-Phase", "Exponential", "Saturating"])
+        gamma_layout.addRow("Schedule:", self.gamma_schedule_combo)
+        self.fixed_box = self._create_fixed_gamma_box()
+        self.exp_box = self._create_exp_gamma_box()
+        self.sat_box = self._create_sat_gamma_box()
+        self.hybrid_box = self._create_hybrid_gamma_box()
+        gamma_layout.addWidget(self.fixed_box)
+        gamma_layout.addWidget(self.exp_box)
+        gamma_layout.addWidget(self.sat_box)
+        gamma_layout.addWidget(self.hybrid_box)
+        self.gamma_schedule_combo.currentTextChanged.connect(self._update_gamma_box_visibility)
+        self._update_gamma_box_visibility("Fixed")
+        main_torch_layout.addWidget(gamma_group)
+        parent_layout.addWidget(self.torch_params_box)
+
+    def _update_gamma_box_visibility(self, text):
+        """Shows/hides gamma schedule options based on combo box selection."""
+        self.fixed_box.setVisible(text == "Fixed")
+        self.exp_box.setVisible(text.startswith("Exponential"))
+        self.sat_box.setVisible(text.startswith("Saturating"))
+        self.hybrid_box.setVisible(text == "Hybrid Two-Phase")
+
+    def _create_fixed_gamma_box(self):
+        """Creates the UI for a fixed gamma value."""
+        box = QWidget()
+        form = QFormLayout(box)
+        form.setContentsMargins(0,0,0,0)
+        self.torch_gamma_fixed_spin = QDoubleSpinBox()
+        self.torch_gamma_fixed_spin.setDecimals(8)
+        self.torch_gamma_fixed_spin.setSingleStep(1e-6)
+        self.torch_gamma_fixed_spin.setValue(1e-5)
+        form.addRow("Fixed Gamma:", self.torch_gamma_fixed_spin)
+        return box
+
+    def _create_exp_gamma_box(self):
+        """Creates the UI for an exponential gamma schedule."""
+        box = QWidget()
+        form = QFormLayout(box)
+        form.setContentsMargins(0,0,0,0)
+        self.torch_gamma_exp_start = QDoubleSpinBox()
+        self.torch_gamma_exp_start.setDecimals(8)
+        self.torch_gamma_exp_start.setSingleStep(1e-7)
+        self.torch_gamma_exp_start.setValue(8e-6)
+        self.torch_gamma_exp_end = QDoubleSpinBox()
+        self.torch_gamma_exp_end.setDecimals(8)
+        self.torch_gamma_exp_end.setSingleStep(1e-6)
+        self.torch_gamma_exp_end.setValue(1.5e-5)
+        form.addRow("Start Gamma:", self.torch_gamma_exp_start)
+        form.addRow("End Gamma:", self.torch_gamma_exp_end)
+        return box
+
+    def _create_sat_gamma_box(self):
+        """Creates the UI for a saturating gamma schedule."""
+        box = QWidget()
+        form = QFormLayout(box)
+        form.setContentsMargins(0,0,0,0)
+        self.torch_gamma_sat_max = QDoubleSpinBox()
+        self.torch_gamma_sat_max.setDecimals(8)
+        self.torch_gamma_sat_max.setSingleStep(1e-6)
+        self.torch_gamma_sat_max.setValue(1.8e-5)
+        self.torch_gamma_sat_tau = QSpinBox()
+        self.torch_gamma_sat_tau.setRange(100, 10000)
+        self.torch_gamma_sat_tau.setValue(1200)
+        form.addRow("Gamma Max (γ_max):", self.torch_gamma_sat_max)
+        form.addRow("Time Constant (τ):", self.torch_gamma_sat_tau)
+        return box
+
+    def _create_hybrid_gamma_box(self):
+        """Creates the UI for a hybrid two-phase gamma schedule."""
+        box = QWidget()
+        form = QFormLayout(box)
+        form.setContentsMargins(0,0,0,0)
+        self.torch_gamma_h_p1_gamma = QDoubleSpinBox()
+        self.torch_gamma_h_p1_gamma.setDecimals(8)
+        self.torch_gamma_h_p1_gamma.setSingleStep(1e-7)
+        self.torch_gamma_h_p1_gamma.setValue(5e-6)
+        self.torch_gamma_h_p1_dur = QSpinBox()
+        self.torch_gamma_h_p1_dur.setRange(0, 100000)
+        self.torch_gamma_h_p1_dur.setValue(1000)
+        self.torch_gamma_h_p2_gamma = QDoubleSpinBox()
+        self.torch_gamma_h_p2_gamma.setDecimals(8)
+        self.torch_gamma_h_p2_gamma.setSingleStep(1e-6)
+        self.torch_gamma_h_p2_gamma.setValue(1.2e-5)
+        self.torch_gamma_h_trans = QSpinBox()
+        self.torch_gamma_h_trans.setRange(0, 100000)
+        self.torch_gamma_h_trans.setValue(500)
+        form.addRow("Phase 1 Gamma:", self.torch_gamma_h_p1_gamma)
+        form.addRow("Phase 1 Duration:", self.torch_gamma_h_p1_dur)
+        form.addRow("Phase 2 Gamma:", self.torch_gamma_h_p2_gamma)
+        form.addRow("Transition Steps:", self.torch_gamma_h_trans)
+        return box
+
+    def _run_expfact_fitting(self):
+        """Gathers settings and tells the main window to run the script."""
+        if not all([self.expfact_dexp_edit.text(), self.expfact_ass_edit.text(), self.expfact_seq_edit.text(), self.expfact_out_edit.text()]):
+            QMessageBox.warning(self, "Input Error", "Dexp, Assignments, Sequence, and Output Prefix are required.")
+            return
+
+        args = [
+            "--dexp", self.expfact_dexp_edit.text(),
+            "--ass", self.expfact_ass_edit.text(),
+            "--seq", self.expfact_seq_edit.text(),
+            "--temp", str(self.expfact_temp_spin.value()),
+            "--pH", str(self.expfact_ph_spin.value()),
+            "--harm", f"{self.expfact_penalty_spin.value():.10e}",
+            "--rep", str(self.expfact_rep_spin.value()),
+            "--ncores", str(self.expfact_ncores_spin.value()),
+            "--out", self.expfact_out_edit.text()
+        ]
+
+        if self.expfact_rand_cb.isChecked():
+            args.extend(["--rand", str(self.expfact_rand_spin.value())])
+
+        if self.scipy_radio.isChecked():
+            args.extend(["--tol", f"{self.expfact_tol_spin.value():.1e}"])
+        elif self.torch_radio.isChecked():
+            args.append("--torch")
+            if self.torch_force_cpu_cb.isChecked():
+                args.append("--force-cpu")
+
+            torch_opts = {
+                "n_outer": self.torch_n_outer_spin.value(),
+                "L": self.torch_L_spin.value(),
+                "lr": self.torch_lr_spin.value(),
+                "eta": self.torch_eta_spin.value(),
+                "grad_clip_value": self.torch_clip_spin.value()
+            }
+            schedule = self.gamma_schedule_combo.currentText()
+            if schedule == "Fixed":
+                torch_opts["gamma"] = self.torch_gamma_fixed_spin.value()
+            else:
+                scoping_dict = {}
+                if "Exponential" in schedule:
+                    scoping_dict = {"schedule": "exponential", "start": self.torch_gamma_exp_start.value(), "end": self.torch_gamma_exp_end.value()}
+                elif "Saturating" in schedule:
+                    scoping_dict = {"schedule": "saturating", "gamma_max": self.torch_gamma_sat_max.value(), "tau": self.torch_gamma_sat_tau.value()}
+                elif "Hybrid" in schedule:
+                    scoping_dict = {"schedule": "hybrid", "phase1_gamma": self.torch_gamma_h_p1_gamma.value(), "phase1_duration": self.torch_gamma_h_p1_dur.value(), "phase2_gamma": self.torch_gamma_h_p2_gamma.value(), "transition_steps": self.torch_gamma_h_trans.value()}
+                torch_opts["gamma_scoping"] = scoping_dict
+            args.extend(["--torch_opts", json.dumps(torch_opts)])
+
+        self.main_window._run_script("exPfact.py", args)
