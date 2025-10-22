@@ -7,5 +7,7 @@ __pycache__/
 *.Dpred
 *.pfact
 logs/
-results/
+results*/
 testing/
+datasets/
+.dockerignore
