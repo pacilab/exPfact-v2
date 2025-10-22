@@ -23,21 +23,18 @@ import MDAnalysis
 from MDAnalysis.analysis.distances import distance_array
 from Bio.SeqUtils import IUPACData
 from typing import Tuple, List
-
+import json
 
 def contacts_smooth_function(dist: np.ndarray) -> np.ndarray:
     """Smooth sigmoid function for heavy atom contacts"""
     return 1 / (1 + np.exp(5 * (dist - 6.5)))
 
-
 def hydrogen_bonds_smooth_function(dist: np.ndarray) -> np.ndarray:
     """Smooth sigmoid function for hydrogen bond distances"""
     return 1 / (1 + np.exp(10 * (dist - 2.4)))
 
-
 def evaluate_pfact(Nc: float, Nh: float, A: float = 0.35, B: float = 2.00) -> float:
     return A * Nc + B * Nh
-
 
 def calculate_pfact_from_trajectory(
     PDB: str,
@@ -53,7 +50,7 @@ def calculate_pfact_from_trajectory(
     u = MDAnalysis.Universe(PDB, DCD)
     chains = list(set(u.select_atoms("protein").segids))
     monomer = len(chains) == 1
-    residues = sorted(set(u.select_atoms("protein").residues.resnums))
+    residues_data = sorted(set(u.select_atoms("protein").residues.resnums))
     sequence = u.select_atoms("protein").residues.resnames
     seq = "".join(IUPACData.protein_letters_3to1.get(res if res != "HSD" else "HIS", "X") for res in sequence)
 
@@ -65,7 +62,7 @@ def calculate_pfact_from_trajectory(
     for ts in u.trajectory[::step]:
         pfact_t = []
         for chain in chains:
-            for r in residues:
+            for r in residues_data:
                 try:
                     amide_nitrogen = u.select_atoms(f"protein and segid {chain} and name N and resid {r}")
                     exclude = u.select_atoms(
@@ -83,7 +80,7 @@ def calculate_pfact_from_trajectory(
 
                     pfact_t.append(evaluate_pfact(Nc, Nh, bc, bh))
                 except Exception:
-                    pfact_t.append(0.0)  # Fallback if atom missing
+                    pfact_t.append(0.0)
         pfact.append(pfact_t)
 
     p_all = np.array(pfact)
@@ -93,15 +90,15 @@ def calculate_pfact_from_trajectory(
     np.savetxt(f"{OUT}_all.txt", p_all, fmt="%.5e")
 
     if not monomer:
-        residues = list(range(len(residues) * len(chains)))
+        residues_indices = list(range(len(residues_data) * len(chains)))
     else:
-        residues = [i for i in range(len(p_avg))]
-
+        residues_indices = [i for i in range(len(p_avg))]
+    
     with open(f"{OUT}_avg.txt", 'w') as f:
-        for i in range(len(residues)):
-            f.write(f"{residues[i] + 1} {p_avg[i]:.5e} {p_std[i]:.5e}\n")
-
-    return residues, p_avg, p_std, p_all
+        for i in range(len(residues_indices)):
+            f.write(f"{residues_indices[i] + 1} {p_avg[i]:.4f} {p_std[i]:.4f}\n")
+    
+    return residues_indices, p_avg, p_std, p_all
 
 
 def main():
@@ -113,6 +110,7 @@ def main():
     parser.add_argument("--bc", type=float, default=0.35, help="Coefficient for heavy contacts.")
     parser.add_argument("--bh", type=float, default=2.00, help="Coefficient for hydrogen bonds.")
     parser.add_argument("--no-plot", action="store_true", help="Suppress final plot.")
+    parser.add_argument("--json-output", action="store_true", help="Output results as a JSON string for GUI integration.")
 
     args = parser.parse_args()
 
@@ -123,19 +121,26 @@ def main():
     )
     end = time.time()
 
-    print(f"Elapsed time: {end - start:.2f} s")
-
-    if not args.no_plot:
-        plt.figure()
-        plt.title(f"Protection Factors from {args.dcd}", fontsize=15)
-        plt.errorbar(residues, p_avg, p_std, fmt='o-', color='black', capsize=2)
-        plt.xlabel("Residue Index", fontsize=15)
-        plt.ylabel("<ln(P)>", fontsize=15)
-        plt.ylim(-1, 21)
-        plt.tight_layout()
-        plt.savefig(f"{args.out}_avg.png", dpi=300)
-        plt.show()
-
+    if args.json_output:
+        output_data = {
+            "residues": [int(r) for r in residues],
+            "p_avg": p_avg.tolist(),
+            "p_std": p_std.tolist(),
+            "dcd_filename": os.path.basename(args.dcd)
+        }
+        print(json.dumps(output_data))
+    else:
+        print(f"Elapsed time: {end - start:.2f} s")
+        if not args.no_plot:
+            plt.figure()
+            plt.title(f"Protection Factors from {os.path.basename(args.dcd)}", fontsize=15)
+            plt.errorbar(residues, p_avg, p_std, fmt='o-', color='black', capsize=2)
+            plt.xlabel("Residue Index", fontsize=15)
+            plt.ylabel("<ln(P)>", fontsize=15)
+            plt.ylim(-1, 21)
+            plt.tight_layout()
+            plt.savefig(f"{args.out}_avg.png", dpi=300)
+            print(f"Plot saved to {args.out}_avg.png")
 
 if __name__ == '__main__':
     main()
