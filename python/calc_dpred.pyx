@@ -32,7 +32,7 @@ def get_residue_rates(cnp.ndarray[DTYPE_t, ndim=1] kint,
         if kint[i] == -1:
             rates[i] = -1.0
         else:
-            rates[i] = kint[i] / (exp(lnP[i])) 
+            rates[i] = kint[i] / (exp(lnP[i]) + 1) 
 
     return rates
 
