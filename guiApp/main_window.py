@@ -100,7 +100,7 @@ class ExPfactGUI(QMainWindow):
 
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
-        self.status_bar.showMessage("ExPfact Suite GUI Ready.")
+        self.status_bar.showMessage("ExPfact Suite GUI Ready. Developed by Mahmoud Shalash, Paci Lab, The University of Bologna.")
 
     def _log_message(self, message, is_error=False):
         """Appends a message to the log area."""

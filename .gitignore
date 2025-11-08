@@ -13,3 +13,4 @@ datasets/
 .dockerignore
 *.md
 !README.md
+*.o
