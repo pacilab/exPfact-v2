@@ -86,10 +86,13 @@ class ExpfactTab(QWidget):
         self.expfact_penalty_spin.setValue(0)
         self.expfact_rep_spin = QSpinBox()
         self.expfact_rep_spin.setRange(1, 500)
-        self.expfact_rep_spin.setValue(20)
+        self.expfact_rep_spin.setValue(1)
+
+        max_cores = os.cpu_count() or 1
+        default_cores = max(1, int(max_cores * 0.25))
         self.expfact_ncores_spin = QSpinBox()
-        self.expfact_ncores_spin.setRange(1, os.cpu_count() or 1)
-        self.expfact_ncores_spin.setValue(os.cpu_count() or 1)
+        self.expfact_ncores_spin.setRange(1, max_cores)
+        self.expfact_ncores_spin.setValue(default_cores)
         self.expfact_out_edit = QLineEdit("expfact_out")
         self.expfact_out_edit.textChanged.connect(self.prefixChanged.emit)
 
@@ -133,7 +136,7 @@ class ExpfactTab(QWidget):
         """Creates the 'Optimizer Backend' group box."""
         group = QGroupBox("Optimizer Backend")
         layout = QVBoxLayout(group)
-        self.scipy_radio = QRadioButton("Scipy (L-BFGS-B)")
+        self.scipy_radio = QRadioButton("Scipy")
         self.torch_radio = QRadioButton("PyTorch (Entropy-SGD)")
         self.scipy_radio.setChecked(True)
         radio_hbox = QHBoxLayout()
@@ -143,11 +146,19 @@ class ExpfactTab(QWidget):
 
         self.scipy_params_box = QGroupBox("Scipy Parameters")
         scipy_form = QFormLayout(self.scipy_params_box)
+
+        self.scipy_method_combo = QComboBox()
+        self.scipy_method_combo.addItems(["trust-constr", "L-BFGS-B", "Powell"])
+        self.scipy_method_combo.setCurrentText("trust-constr")
+        scipy_form.addRow("Optimizer Method:", self.scipy_method_combo)
+
         self.expfact_tol_spin = QDoubleSpinBox()
         self.expfact_tol_spin.setDecimals(10)
         self.expfact_tol_spin.setSingleStep(1e-9)
-        self.expfact_tol_spin.setValue(1e-8)
+        self.expfact_tol_spin.setValue(0)
         scipy_form.addRow("Tolerance (--tol):", self.expfact_tol_spin)
+
+        self.scipy_method_combo.currentTextChanged.connect(self._update_tolerance_default)
         layout.addWidget(self.scipy_params_box)
 
         self._create_torch_params_box(layout)
@@ -213,6 +224,13 @@ class ExpfactTab(QWidget):
         self.exp_box.setVisible(text.startswith("Exponential"))
         self.sat_box.setVisible(text.startswith("Saturating"))
         self.hybrid_box.setVisible(text == "Hybrid Two-Phase")
+
+    def _update_tolerance_default(self, method):
+        """Updates tolerance default value based on selected optimizer method."""
+        if method == "L-BFGS-B":
+            self.expfact_tol_spin.setValue(1e-6)
+        elif method in ["trust-constr", "Powell"]:
+            self.expfact_tol_spin.setValue(0)
 
     def _create_fixed_gamma_box(self):
         """Creates the UI for a fixed gamma value."""
@@ -306,6 +324,7 @@ class ExpfactTab(QWidget):
             args.extend(["--rand", str(self.expfact_rand_spin.value())])
 
         if self.scipy_radio.isChecked():
+            args.extend(["--method", self.scipy_method_combo.currentText()])
             args.extend(["--tol", f"{self.expfact_tol_spin.value():.1e}"])
         elif self.torch_radio.isChecked():
             args.append("--torch")

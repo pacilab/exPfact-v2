@@ -22,7 +22,7 @@ def build_assignment_matrix(assignments_list, num_residues):
 
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
-        seq, res1, resn, use_torch, torch_opts):
+        seq, res1, resn, use_torch, torch_opts, method='trust-constr'):
     log.info(f"Running ExPfact, output name: {output_file}")
     if use_torch:
         log.info(f"Using PyTorch backend on device: {torch_opts.get('device', 'cpu')}")
@@ -46,7 +46,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         assignment_arg = build_assignment_matrix(assignments, num_residues)
     else:
         assignment_arg = assignments
-    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, use_torch=use_torch, torch_opts=torch_opts)
+    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, use_torch=use_torch, torch_opts=torch_opts, method=method)
     write_pfact(pfit.x, output_file)
     dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments)
     write_dpred(output_file, dpred_numpy, time_points)
@@ -75,6 +75,7 @@ def main(argv):
     parser.add_argument("--seq")
     parser.add_argument("--rep")
     parser.add_argument("--ncores")
+    parser.add_argument("--method", type=str, default="trust-constr", help="Scipy optimizer method (trust-constr, L-BFGS-B, Powell, etc.)")
     parser.add_argument("--torch", action="store_true", help="Use PyTorch Entropy-SGD optimiser")
     parser.add_argument("--torch_opts", type=str, help="JSON string of Entropy-SGD hyper-params")
     parser.add_argument("--force-cpu", action="store_true", help="Force CPU usage even if a GPU is available")
@@ -86,7 +87,7 @@ def main(argv):
         opts = None
     else:
         opts = parser.parse_args(argv)
-        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, }
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", }
         if opts.dexp:
             dexp_data, times_data = read_dexp(opts.dexp)
             config["dexp"] = dexp_data
@@ -131,6 +132,7 @@ def main(argv):
             out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
             config.get("temperature"), config.get("sequence"), config.get("res1"),
             config.get("resn"), config.get("use_torch"), config.get("torch_opts"),
+            config.get("method", "trust-constr"),
         ))
 
     tic = time.time()
