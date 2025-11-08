@@ -58,18 +58,28 @@ def fit_pfact(
     *,
     use_torch: bool = False,
     torch_opts: Optional[dict] = None,
+    method: str = 'L-BFGS-B',
 ):
     """
     Fit protection factors using either the scipy or PyTorch backend.
     """
     
     if not use_torch:
-        log.info("Using scipy backend with L-BFGS-B optimizer")
+        log.info(f"Using scipy backend with {method} optimizer")
+
+        # Different optimizers have different option names
+        if method == 'trust-constr':
+            options = {'xtol': tol, 'gtol': tol, 'verbose': 0, 'maxiter': 1_000_000_000}
+        elif method == 'Powell':
+            options = {'ftol': tol, 'disp': False, 'maxfev': 1_000_000_000, 'maxiter': 1_000_000_000}
+        else:
+            options = {'ftol': tol, 'disp': False, 'maxfun': 1_000_000_000, 'maxiter': 1_000_000_000}
+
         result = optimize.minimize(
             fun=cost_function, x0=init_array,
             args=(dexp, time_points, assignments, harmonic_term, kint, weights),
-            method='L-BFGS-B', bounds=bounds,
-            options={'ftol': tol, 'disp': False, 'maxfun': 1_000_000_000, 'maxiter': 1_000_000_000}
+            method=method, bounds=bounds,
+            options=options
         )
         log.info(f"  Scipy optimization complete: {result.message} (Final cost: {result.fun:.6f})")
         return result
