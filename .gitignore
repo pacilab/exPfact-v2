@@ -11,3 +11,5 @@ results*/
 testing/
 datasets/
 .dockerignore
+*.md
+!README.md
