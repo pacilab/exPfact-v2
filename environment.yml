@@ -1,4 +1,4 @@
-name: exPfact-sgd
+name: exPfact-v2
 channels:
   - defaults
 dependencies:
@@ -152,7 +152,6 @@ dependencies:
       - pyqt6-sip==13.10.2
       - pyqtdarktheme==0.1.7
       - pytest==8.3.5
-      - pytorch-triton==3.5.0+git27664085
       - referencing==0.36.2
       - requests==2.32.3
       - rpds-py==0.25.1
@@ -161,9 +160,6 @@ dependencies:
       - sympy==1.13.3
       - tenacity==9.1.2
       - toml==0.10.2
-      - torch==2.10.0.dev20251004+cu128
-      - torchaudio==2.8.0.dev20251004+cu128
-      - torchvision==0.25.0.dev20251004+cu128
       - tornado==6.5.1
       - tqdm==4.67.1
       - triton==3.3.1
