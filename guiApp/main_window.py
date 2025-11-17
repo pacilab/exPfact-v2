@@ -12,8 +12,8 @@ import sys
 import os
 import json
 from PyQt6.QtWidgets import (
-    QMainWindow, QTabWidget, QWidget, QVBoxLayout,
-    QTextEdit, QMessageBox, QStatusBar, QFileDialog, QPushButton
+    QMainWindow, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout,
+    QTextEdit, QMessageBox, QStatusBar, QFileDialog, QPushButton, QLabel
 )
 from PyQt6.QtCore import QProcess, pyqtSignal, QProcessEnvironment
 
@@ -93,6 +93,17 @@ class ExPfactGUI(QMainWindow):
             self.utilities_tab.update_desc_stats_prefix
         )
 
+        # Console output area with clear button
+        console_header_layout = QHBoxLayout()
+        console_label = QLabel("<b>Console Output:</b>")
+        clear_console_btn = QPushButton("Clear Console")
+        clear_console_btn.setMaximumWidth(150)
+        clear_console_btn.clicked.connect(self._clear_console)
+        console_header_layout.addWidget(console_label)
+        console_header_layout.addStretch()
+        console_header_layout.addWidget(clear_console_btn)
+        self.main_layout.addLayout(console_header_layout)
+
         self.log_output_area = QTextEdit()
         self.log_output_area.setReadOnly(True)
         self.log_output_area.setFontFamily("monospace")
@@ -109,6 +120,11 @@ class ExPfactGUI(QMainWindow):
         else:
             self.log_output_area.append(message.strip())
         self.log_output_area.ensureCursorVisible()
+
+    def _clear_console(self):
+        """Clears the console output area."""
+        self.log_output_area.clear()
+        self._log_message("<i>Console cleared.</i>")
 
     def _browse_file(self, line_edit, caption="Open File", file_filter="All Files (*.*)"):
         """Opens a file dialog and sets the selected file path to a line edit."""
