@@ -336,10 +336,25 @@ class UtilitiesTab(QWidget):
         run_options_layout = QHBoxLayout()
         self.plot_together_checkbox = QCheckBox("Plot datasets together in Single View")
         self.plot_together_checkbox.setChecked(False)
+
+        # Legend position control
+        legend_pos_label = QLabel("Legend Position:")
+        self.legend_position_combo = QComboBox()
+        self.legend_position_combo.addItems([
+            "best", "upper right", "upper left", "lower left", "lower right",
+            "right", "center left", "center right", "lower center", "upper center", "center"
+        ])
+        self.legend_position_combo.setCurrentText("best")
+        self.legend_position_combo.currentTextChanged.connect(
+            lambda: self._update_digestion_plots(self.last_digestion_data) if self.last_digestion_data else None
+        )
+
         run_button = QPushButton("Run Digestion Analysis")
         run_button.setObjectName("run_button_digestion")
         run_button.clicked.connect(self._run_digestion_analysis)
         run_options_layout.addWidget(self.plot_together_checkbox)
+        run_options_layout.addWidget(legend_pos_label)
+        run_options_layout.addWidget(self.legend_position_combo)
         run_options_layout.addStretch()
         run_options_layout.addWidget(run_button)
         layout.addLayout(run_options_layout)
@@ -457,6 +472,9 @@ class UtilitiesTab(QWidget):
         if data is None: return
         self.last_digestion_data = data
 
+        # Save the current plot index before clearing
+        current_index = self.analysis_plot_stack.currentIndex() if self.analysis_plot_stack.count() > 0 else 0
+
         while self.analysis_plot_stack.count() > 0:
             widget = self.analysis_plot_stack.widget(0)
             self.analysis_plot_stack.removeWidget(widget)
@@ -501,7 +519,11 @@ class UtilitiesTab(QWidget):
             grid_canvas.fig.tight_layout()
             self.analysis_grid_layout.addWidget(self._create_plot_page(grid_canvas), i // 2, i % 2)
 
-        self.analysis_plot_stack.setCurrentIndex(0)
+        # Restore the previous plot index if it's still valid
+        if current_index < self.analysis_plot_stack.count():
+            self.analysis_plot_stack.setCurrentIndex(current_index)
+        else:
+            self.analysis_plot_stack.setCurrentIndex(0)
         self._update_analysis_nav_ui()
 
     def _cycle_analysis_plot(self, direction):
@@ -541,7 +563,8 @@ class UtilitiesTab(QWidget):
         ax.set_ylim(-1, y_pos)
         ax.set_yticks(tick_positions)
         ax.set_yticklabels(tick_labels)
-        ax.legend(handles=all_handles)
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(handles=all_handles, loc=legend_pos)
         ax.grid(axis='x', linestyle='--', alpha=0.7)
 
     def _plot_redundancy(self, ax, data, file_keys, seq_len):
@@ -553,7 +576,8 @@ class UtilitiesTab(QWidget):
         ax.set_xlabel("Amino Acid Position")
         ax.set_ylabel("Redundancy (Coverage Count)")
         ax.set_xlim(0, seq_len + 1)
-        ax.legend()
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(loc=legend_pos)
         ax.grid(True, linestyle='--', alpha=0.7)
 
     def _plot_length_distribution(self, ax, data, file_keys):
@@ -571,7 +595,8 @@ class UtilitiesTab(QWidget):
         ax.set_ylabel("Number of Peptides")
         ax.set_xticks(x)
         ax.set_xticklabels(labels)
-        ax.legend()
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(loc=legend_pos)
 
     def _plot_cleavage_preferences(self, ax, data, file_keys):
         colors = plt.colormaps.get_cmap('viridis')(np.linspace(0, 1, len(file_keys)))
@@ -589,6 +614,7 @@ class UtilitiesTab(QWidget):
         ax.set_ylabel("Cleavage Count")
         ax.set_xticks(x)
         ax.set_xticklabels(aa_labels)
-        ax.legend()
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(loc=legend_pos)
         if ax.get_ylim()[1] > 0:
             ax.set_ylim(top=ax.get_ylim()[1] * 1.15)
