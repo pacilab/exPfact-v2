@@ -155,7 +155,7 @@ class ExpfactTab(QWidget):
         self.expfact_tol_spin = QDoubleSpinBox()
         self.expfact_tol_spin.setDecimals(10)
         self.expfact_tol_spin.setSingleStep(1e-9)
-        self.expfact_tol_spin.setValue(0)
+        self.expfact_tol_spin.setValue(1e-10)
         scipy_form.addRow("Tolerance (--tol):", self.expfact_tol_spin)
 
         self.scipy_method_combo.currentTextChanged.connect(self._update_tolerance_default)
@@ -229,7 +229,9 @@ class ExpfactTab(QWidget):
         """Updates tolerance default value based on selected optimizer method."""
         if method == "L-BFGS-B":
             self.expfact_tol_spin.setValue(1e-6)
-        elif method in ["trust-constr", "Powell"]:
+        elif method == "trust-constr":
+            self.expfact_tol_spin.setValue(1e-10)
+        elif method == "Powell":
             self.expfact_tol_spin.setValue(0)
 
     def _create_fixed_gamma_box(self):

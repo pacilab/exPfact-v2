@@ -194,18 +194,11 @@ class UtilitiesTab(QWidget):
         self.gen_seed_input.setPlaceholderText("Leave blank for random")
         form.addRow("Random Seed (optional):", self.gen_seed_input)
 
-        radio_group = QGroupBox("Peptide Generation Mode")
-        radio_layout = QHBoxLayout()
-        self.gen_radio_random = QRadioButton("Random")
-        self.gen_radio_dipeptide = QRadioButton("Dipeptide")
-        self.gen_radio_both = QRadioButton("Both")
-        self.gen_radio_random.setChecked(True)
-        radio_layout.addWidget(self.gen_radio_random)
-        radio_layout.addWidget(self.gen_radio_dipeptide)
-        radio_layout.addWidget(self.gen_radio_both)
-        radio_group.setLayout(radio_layout)
-        form.addRow(radio_group)
+        self.gen_mode_combo = QComboBox()
+        self.gen_mode_combo.addItems(["Random", "Overlapping"])
+        form.addRow("Peptide Generation Mode:", self.gen_mode_combo)
 
+        # --- Options for Random ---
         self.random_pep_options_widget = QWidget()
         random_pep_layout = QFormLayout(self.random_pep_options_widget)
         random_pep_layout.setContentsMargins(0, 0, 0, 0)
@@ -217,12 +210,82 @@ class UtilitiesTab(QWidget):
         self.gen_max_len_input.setRange(2, 100)
         self.gen_max_len_input.setValue(15)
         random_pep_layout.addRow("Max Peptide Length:", self.gen_max_len_input)
+
+        # Peptide Count Mode Selection
+        self.pep_count_mode_group = QGroupBox("Peptide Count Mode")
+        pep_count_mode_layout = QHBoxLayout()
+        self.gen_pep_count_exact_radio = QRadioButton("Exact Count")
+        self.gen_pep_count_ratio_radio = QRadioButton("Ratio/Percentage")
+        self.gen_pep_count_exact_radio.setChecked(True)
+        pep_count_mode_layout.addWidget(self.gen_pep_count_exact_radio)
+        pep_count_mode_layout.addWidget(self.gen_pep_count_ratio_radio)
+        self.pep_count_mode_group.setLayout(pep_count_mode_layout)
+        random_pep_layout.addRow(self.pep_count_mode_group)
+
+        # Exact Count Input
+        self.exact_count_widget = QWidget()
+        exact_count_layout = QFormLayout(self.exact_count_widget)
+        exact_count_layout.setContentsMargins(0, 0, 0, 0)
         self.gen_num_peptides_input = QSpinBox()
-        self.gen_num_peptides_input.setRange(1, 1000)
+        self.gen_num_peptides_input.setRange(1, 10000)
         self.gen_num_peptides_input.setValue(100)
-        random_pep_layout.addRow("Number of Peptides:", self.gen_num_peptides_input)
+        exact_count_layout.addRow("Number of Peptides:", self.gen_num_peptides_input)
+        random_pep_layout.addRow(self.exact_count_widget)
+
+        # Ratio Input
+        self.ratio_count_widget = QWidget()
+        ratio_count_layout = QFormLayout(self.ratio_count_widget)
+        ratio_count_layout.setContentsMargins(0, 0, 0, 0)
+        self.gen_pep_ratio_input = QDoubleSpinBox()
+        self.gen_pep_ratio_input.setRange(0.01, 10.0)
+        self.gen_pep_ratio_input.setSingleStep(0.1)
+        self.gen_pep_ratio_input.setDecimals(2)
+        self.gen_pep_ratio_input.setValue(0.7)
+        ratio_count_layout.addRow("Peptide Ratio (e.g., 0.7 = 70%):", self.gen_pep_ratio_input)
+        random_pep_layout.addRow(self.ratio_count_widget)
+
+        # Connect radio buttons to toggle visibility
+        self.gen_pep_count_exact_radio.toggled.connect(self._toggle_pep_count_mode)
+        self._toggle_pep_count_mode(True)  
+
         form.addRow(self.random_pep_options_widget)
-        self.gen_radio_dipeptide.toggled.connect(lambda checked: self.random_pep_options_widget.setHidden(checked))
+
+        # --- Options for Overlapping ---
+        self.overlapping_pep_options_widget = QWidget()
+        overlapping_pep_layout = QFormLayout(self.overlapping_pep_options_widget)
+        overlapping_pep_layout.setContentsMargins(0, 0, 0, 0)
+        self.gen_peptide_len_input = QSpinBox()
+        self.gen_peptide_len_input.setRange(2, 100)
+        self.gen_peptide_len_input.setValue(2)
+        overlapping_pep_layout.addRow("Peptide Length:", self.gen_peptide_len_input)
+
+        # New options for ln(p) generation
+        self.lnp_mode_group = QGroupBox("ln(p) Value Mode")
+        lnp_mode_layout = QHBoxLayout()
+        self.gen_lnp_random_radio = QRadioButton("Random")
+        self.gen_lnp_fixed_radio = QRadioButton("Fixed")
+        self.gen_lnp_random_radio.setChecked(True)
+        lnp_mode_layout.addWidget(self.gen_lnp_random_radio)
+        lnp_mode_layout.addWidget(self.gen_lnp_fixed_radio)
+        self.lnp_mode_group.setLayout(lnp_mode_layout)
+        overlapping_pep_layout.addRow(self.lnp_mode_group)
+
+        self.fixed_lnp_widget = QWidget()
+        fixed_lnp_layout = QFormLayout(self.fixed_lnp_widget)
+        fixed_lnp_layout.setContentsMargins(0, 0, 0, 0)
+        self.gen_fixed_lnp_input = QDoubleSpinBox()
+        self.gen_fixed_lnp_input.setRange(-100.0, 100.0)
+        self.gen_fixed_lnp_input.setValue(10.0)
+        fixed_lnp_layout.addRow("Fixed ln(p) Value:", self.gen_fixed_lnp_input)
+        overlapping_pep_layout.addRow(self.fixed_lnp_widget)
+        
+        self.gen_lnp_fixed_radio.toggled.connect(self.fixed_lnp_widget.setVisible)
+        self.fixed_lnp_widget.setVisible(False)
+
+        form.addRow(self.overlapping_pep_options_widget)
+
+        self.gen_mode_combo.currentIndexChanged.connect(self._toggle_gen_mode_widgets)
+        self._toggle_gen_mode_widgets(0) # Initial state
 
         layout.addLayout(form)
         generate_btn = QPushButton("Generate Dataset")
@@ -231,6 +294,16 @@ class UtilitiesTab(QWidget):
         layout.addWidget(generate_btn)
         layout.addStretch()
         return tab
+
+    def _toggle_gen_mode_widgets(self, index):
+        is_random = (index == 0)
+        self.random_pep_options_widget.setVisible(is_random)
+        self.overlapping_pep_options_widget.setVisible(not is_random)
+
+    def _toggle_pep_count_mode(self, exact_checked):
+        """Toggle between exact count and ratio input widgets."""
+        self.exact_count_widget.setVisible(exact_checked)
+        self.ratio_count_widget.setVisible(not exact_checked)
 
     def _create_digestion_analysis_tab(self):
         tab = QWidget()
@@ -333,12 +406,24 @@ class UtilitiesTab(QWidget):
         self.main_window._run_script("clustering.py", args)
 
     def _run_generate_dataset(self):
-        mode = 'random' if self.gen_radio_random.isChecked() else 'dipeptide' if self.gen_radio_dipeptide.isChecked() else 'both'
-        args = ["--length", str(self.gen_length_input.value()), "--mode", mode]
+        args = ["--length", str(self.gen_length_input.value())]
         if self.gen_seed_input.text():
             args.extend(["--seed", self.gen_seed_input.text()])
-        if mode in ['random', 'both']:
-            args.extend(["--min_len", str(self.gen_min_len_input.value()), "--max_len", str(self.gen_max_len_input.value()), "--num_pep", str(self.gen_num_peptides_input.value())])
+
+        if self.gen_mode_combo.currentText() == "Random":
+            args.extend([
+                "--min_len", str(self.gen_min_len_input.value()),
+                "--max_len", str(self.gen_max_len_input.value())
+            ])
+            if self.gen_pep_count_exact_radio.isChecked():
+                args.extend(["--num_pep", str(self.gen_num_peptides_input.value())])
+            else:  
+                args.extend(["--pep_ratio", str(self.gen_pep_ratio_input.value())])
+        else: 
+            args.extend(["--peptide_length", str(self.gen_peptide_len_input.value())])
+            if self.gen_lnp_fixed_radio.isChecked():
+                args.extend(["--fixed_lnp", str(self.gen_fixed_lnp_input.value())])
+
         self.main_window._run_script("generate_dataset.py", args)
 
     def _run_digestion_analysis(self):
