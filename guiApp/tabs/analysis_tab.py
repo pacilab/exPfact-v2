@@ -1,0 +1,634 @@
+"""
+ExPfact Suite GUI - Analysis Tab
+
+This module defines the user interface for the 'Analysis' tab. It provides
+a nested tab widget with multiple analysis tools:
+- Protection Factor Analysis: Compare ExPfact optimization results against ground truth
+- Digestion Analysis: Analyze peptide coverage, redundancy, and cleavage patterns
+"""
+import os
+import numpy as np
+import matplotlib.pyplot as plt
+from matplotlib.patches import Patch
+from PyQt6.QtWidgets import (
+    QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
+    QPushButton, QComboBox, QGroupBox, QListWidget, QLabel, QMessageBox, QCheckBox,
+    QTabWidget, QRadioButton, QStackedWidget, QGridLayout
+)
+from PyQt6.QtCore import Qt
+
+from widgets.mpl_canvas import MplCanvas
+from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
+
+
+class AnalysisTab(QWidget):
+    """
+    A QWidget that provides the UI for various analysis tools organized in nested tabs.
+    """
+    def __init__(self, main_window):
+        super().__init__()
+        self.main_window = main_window
+        self.last_digestion_data = None
+        self._setup_ui()
+        self.main_window.processFinishedWithJson.connect(self._handle_json_output)
+
+    def _setup_ui(self):
+        """Initializes and lays out the UI components for this tab."""
+        main_layout = QVBoxLayout(self)
+
+        # Create nested tab widget for different analysis types
+        analysis_tab_widget = QTabWidget(self)
+
+        # Add sub-tabs
+        analysis_tab_widget.addTab(self._create_pfact_analysis_tab(), "Protection Factor Analysis")
+        analysis_tab_widget.addTab(self._create_digestion_analysis_tab(), "Digestion Analysis")
+
+        main_layout.addWidget(analysis_tab_widget)
+
+    def _handle_json_output(self, data):
+        """
+        Routes incoming JSON data to the appropriate handler based on content.
+        """
+        # Only the digestion analysis produces JSON for plotting currently.
+        if "coverage_data" in next(iter(data.values()), {}):
+             self._update_digestion_plots(data)
+
+    # ===================================================================
+    # PROTECTION FACTOR ANALYSIS TAB
+    # ===================================================================
+
+    def _create_pfact_analysis_tab(self):
+        """Creates the Protection Factor Analysis sub-tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        # Information label
+        info_label = QLabel(
+            "Compare ExPfact optimization results against ground truth data.\n"
+            "At least one ground truth file (ln(P) or Dexp) is required."
+        )
+        info_label.setStyleSheet("font-style: italic; padding: 5px;")
+        layout.addWidget(info_label)
+
+        # Ground Truth Files Group
+        truth_group = QGroupBox("Ground Truth Files (at least one required)")
+        truth_layout = QFormLayout(truth_group)
+
+        # Ground truth ln(P) file
+        self.lnp_true_edit = QLineEdit()
+        hb_lnp = QHBoxLayout()
+        hb_lnp.addWidget(self.lnp_true_edit)
+        hb_lnp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.lnp_true_edit, "Ground Truth ln(P) File (*.pfact)")))
+        clear_lnp_btn = QPushButton("Clear")
+        clear_lnp_btn.setMaximumWidth(60)
+        clear_lnp_btn.clicked.connect(lambda: self.lnp_true_edit.clear())
+        hb_lnp.addWidget(clear_lnp_btn)
+        truth_layout.addRow("Ground Truth ln(P) File:", hb_lnp)
+
+        # Ground truth Dexp file
+        self.dexp_true_edit = QLineEdit()
+        hb_dexp = QHBoxLayout()
+        hb_dexp.addWidget(self.dexp_true_edit)
+        hb_dexp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.dexp_true_edit, "Ground Truth Dexp File (*.Dexp)")))
+        clear_dexp_btn = QPushButton("Clear")
+        clear_dexp_btn.setMaximumWidth(60)
+        clear_dexp_btn.clicked.connect(lambda: self.dexp_true_edit.clear())
+        hb_dexp.addWidget(clear_dexp_btn)
+        truth_layout.addRow("Ground Truth Dexp File:", hb_dexp)
+
+        # Peptide assignments file (optional)
+        self.assignments_edit = QLineEdit()
+        hb_ass = QHBoxLayout()
+        hb_ass.addWidget(self.assignments_edit)
+        hb_ass.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.assignments_edit, "Peptide Assignments File (*.ass)")))
+        clear_ass_btn = QPushButton("Clear")
+        clear_ass_btn.setMaximumWidth(60)
+        clear_ass_btn.clicked.connect(lambda: self.assignments_edit.clear())
+        hb_ass.addWidget(clear_ass_btn)
+        info_icon = QLabel("ℹ️")
+        info_icon.setToolTip("Optional: Adds peptide ranges and sequences to Dexp plots")
+        truth_layout.addRow("Peptide Assignments (optional):", hb_ass)
+
+        layout.addWidget(truth_group)
+
+        # Result Folders Group
+        folders_group = QGroupBox("ExPfact Result Folders")
+        folders_layout = QVBoxLayout(folders_group)
+
+        folders_info = QLabel(
+            "Add folders containing ExPfact results (all.sp, average.pfact, diff.list, *.Dpred).\n"
+            "The script will compare results from all selected folders."
+        )
+        folders_info.setStyleSheet("font-style: italic; font-size: 9pt;")
+        folders_layout.addWidget(folders_info)
+
+        # List widget for result folders
+        self.folders_list = QListWidget()
+        self.folders_list.setMinimumHeight(120)
+        self.folder_data = []  # List of (folder_path, custom_label) tuples
+        folders_layout.addWidget(self.folders_list)
+
+        # Buttons for managing folders
+        folders_buttons_layout = QHBoxLayout()
+        add_folder_btn = QPushButton("Add Folder...")
+        add_folder_btn.clicked.connect(self._add_result_folder)
+        edit_label_btn = QPushButton("Edit Label")
+        edit_label_btn.clicked.connect(self._edit_folder_label)
+        remove_folder_btn = QPushButton("Remove Selected")
+        remove_folder_btn.clicked.connect(self._remove_selected_folders)
+        clear_folders_btn = QPushButton("Clear All")
+        clear_folders_btn.clicked.connect(self._clear_all_folders)
+
+        folders_buttons_layout.addWidget(add_folder_btn)
+        folders_buttons_layout.addWidget(edit_label_btn)
+        folders_buttons_layout.addWidget(remove_folder_btn)
+        folders_buttons_layout.addWidget(clear_folders_btn)
+        folders_buttons_layout.addStretch()
+        folders_layout.addLayout(folders_buttons_layout)
+
+        layout.addWidget(folders_group)
+
+        # Comparison Options Group
+        options_group = QGroupBox("Comparison Options")
+        options_layout = QFormLayout(options_group)
+
+        # Compare mode
+        self.compare_mode_combo = QComboBox()
+        self.compare_mode_combo.addItems(["Both (Best & Average)", "Best Run Only", "Average Only"])
+        self.compare_mode_combo.setCurrentIndex(0)
+        options_layout.addRow("ln(P) Comparison Mode:", self.compare_mode_combo)
+
+        # Plot together checkbox
+        self.plot_together_checkbox = QCheckBox("Plot all folders together for direct comparison")
+        self.plot_together_checkbox.setToolTip("Overlay multiple datasets on the same plots (requires 2+ folders)")
+        options_layout.addRow("", self.plot_together_checkbox)
+
+        # Output prefix
+        self.output_prefix_edit = QLineEdit("comparison")
+        options_layout.addRow("Output File Prefix:", self.output_prefix_edit)
+
+        layout.addWidget(options_group)
+
+        # Run button
+        run_button_layout = QHBoxLayout()
+        run_button_layout.addStretch()
+        run_button = QPushButton("Run Comparison Analysis")
+        run_button.setObjectName("run_button_analysis")
+        run_button.setMinimumWidth(200)
+        run_button.clicked.connect(self._run_comparison)
+        run_button_layout.addWidget(run_button)
+        run_button_layout.addStretch()
+        layout.addLayout(run_button_layout)
+
+        layout.addStretch()
+
+        return tab
+
+    def _add_result_folder(self):
+        """Open a directory dialog to add a result folder with custom label."""
+        from PyQt6.QtWidgets import QFileDialog, QInputDialog
+        from pathlib import Path
+
+        folder = QFileDialog.getExistingDirectory(
+            self,
+            "Select ExPfact Results Folder",
+            "",
+            QFileDialog.Option.ShowDirsOnly
+        )
+        if folder:
+            # Check if folder is already in the list
+            existing_folders = [path for path, label in self.folder_data]
+            if folder in existing_folders:
+                QMessageBox.information(self, "Folder Already Added",
+                                      f"The folder is already in the list:\n{folder}")
+                return
+
+            # Ask for custom label
+            default_label = Path(folder).name
+            label, ok = QInputDialog.getText(
+                self,
+                "Set Folder Label",
+                f"Enter a custom label for this folder\n(will be used in plot legends):",
+                text=default_label
+            )
+
+            if ok and label:
+                self.folder_data.append((folder, label))
+                self.folders_list.addItem(f"{label} ({folder})")
+
+    def _edit_folder_label(self):
+        """Edit the label of the selected folder."""
+        from PyQt6.QtWidgets import QInputDialog
+
+        current_row = self.folders_list.currentRow()
+        if current_row < 0:
+            QMessageBox.warning(self, "No Selection", "Please select a folder to edit.")
+            return
+
+        folder_path, old_label = self.folder_data[current_row]
+
+        new_label, ok = QInputDialog.getText(
+            self,
+            "Edit Folder Label",
+            f"Enter new label for:\n{folder_path}",
+            text=old_label
+        )
+
+        if ok and new_label:
+            self.folder_data[current_row] = (folder_path, new_label)
+            self.folders_list.item(current_row).setText(f"{new_label} ({folder_path})")
+
+    def _remove_selected_folders(self):
+        """Remove selected folders from the list."""
+        for item in self.folders_list.selectedItems():
+            row = self.folders_list.row(item)
+            self.folder_data.pop(row)
+            self.folders_list.takeItem(row)
+
+    def _clear_all_folders(self):
+        """Clear all folders from the list."""
+        self.folders_list.clear()
+        self.folder_data.clear()
+
+    def _run_comparison(self):
+        """Gathers settings and tells the main window to run the comparison script."""
+        # Validate inputs
+        lnp_file = self.lnp_true_edit.text().strip()
+        dexp_file = self.dexp_true_edit.text().strip()
+
+        if not lnp_file and not dexp_file:
+            QMessageBox.warning(
+                self,
+                "Input Required",
+                "Please provide at least one ground truth file (ln(P) or Dexp)."
+            )
+            return
+
+        # Get result folders
+        if not self.folder_data:
+            QMessageBox.warning(
+                self,
+                "Folders Required",
+                "Please add at least one ExPfact result folder."
+            )
+            return
+
+        # Extract folder paths and labels
+        folders = [path for path, label in self.folder_data]
+        labels = [label for path, label in self.folder_data]
+
+        # Build command arguments
+        args = []
+
+        if lnp_file:
+            args.extend(["--lnp_true", lnp_file])
+
+        if dexp_file:
+            args.extend(["--dexp", dexp_file])
+
+        args.extend(["--folders"] + folders)
+
+        # Add folder labels
+        args.extend(["--folder_labels"] + labels)
+
+        # Add assignments file if provided
+        assignments_file = self.assignments_edit.text().strip()
+        if assignments_file:
+            args.extend(["--assignments", assignments_file])
+
+        # Add output prefix
+        output_prefix = self.output_prefix_edit.text().strip()
+        if output_prefix:
+            args.extend(["--output", output_prefix])
+
+        # Add compare mode
+        compare_mode_text = self.compare_mode_combo.currentText()
+        if "Best Run Only" in compare_mode_text:
+            args.extend(["--compare_mode", "best"])
+        elif "Average Only" in compare_mode_text:
+            args.extend(["--compare_mode", "average"])
+        else:  # Both
+            args.extend(["--compare_mode", "both"])
+
+        # Add plot_together flag
+        if self.plot_together_checkbox.isChecked():
+            args.append("--plot_together")
+
+        # Run the script
+        self.main_window._run_script("compare_results.py", args)
+
+    # ===================================================================
+    # DIGESTION ANALYSIS TAB
+    # ===================================================================
+
+    def _create_digestion_analysis_tab(self):
+        """Creates the Digestion Analysis sub-tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        input_group = QGroupBox("Input Files")
+        input_layout = QVBoxLayout(input_group)
+        seq_form = QFormLayout()
+        self.analysis_seq_edit = QLineEdit()
+        hb_seq = QHBoxLayout()
+        hb_seq.addWidget(self.analysis_seq_edit)
+        hb_seq.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.analysis_seq_edit, "Protein Sequence File")))
+        seq_form.addRow("Protein Sequence File:", hb_seq)
+        input_layout.addLayout(seq_form)
+
+        input_layout.addWidget(QLabel("Peptide Assignment Files for Comparison:"))
+        self.analysis_peptide_list = QListWidget()
+        self.analysis_peptide_list.setMinimumHeight(80)
+        input_layout.addWidget(self.analysis_peptide_list)
+        list_buttons_layout = QHBoxLayout()
+        add_button = QPushButton("Add...")
+        add_button.clicked.connect(lambda: self.main_window._browse_multiple_files(
+            self.analysis_peptide_list, "Select Peptide Files"))
+        remove_button = QPushButton("Remove Selected")
+        remove_button.clicked.connect(lambda: [self.analysis_peptide_list.takeItem(
+            self.analysis_peptide_list.row(item)) for item in self.analysis_peptide_list.selectedItems()])
+        clear_all_button = QPushButton("Clear All")
+        clear_all_button.clicked.connect(self._clear_digestion_inputs)
+        list_buttons_layout.addWidget(add_button)
+        list_buttons_layout.addWidget(remove_button)
+        list_buttons_layout.addWidget(clear_all_button)
+        list_buttons_layout.addStretch()
+        input_layout.addLayout(list_buttons_layout)
+        layout.addWidget(input_group)
+
+        run_options_layout = QHBoxLayout()
+        self.digestion_plot_together_checkbox = QCheckBox("Plot datasets together in Single View")
+        self.digestion_plot_together_checkbox.setChecked(False)
+
+        # Legend position control
+        legend_pos_label = QLabel("Legend Position:")
+        self.legend_position_combo = QComboBox()
+        self.legend_position_combo.addItems([
+            "best", "upper right", "upper left", "lower left", "lower right",
+            "right", "center left", "center right", "lower center", "upper center", "center"
+        ])
+        self.legend_position_combo.setCurrentText("best")
+        self.legend_position_combo.currentTextChanged.connect(
+            lambda: self._update_digestion_plots(self.last_digestion_data) if self.last_digestion_data else None
+        )
+
+        run_button = QPushButton("Run Digestion Analysis")
+        run_button.setObjectName("run_button_digestion")
+        run_button.clicked.connect(self._run_digestion_analysis)
+        run_options_layout.addWidget(self.digestion_plot_together_checkbox)
+        run_options_layout.addWidget(legend_pos_label)
+        run_options_layout.addWidget(self.legend_position_combo)
+        run_options_layout.addStretch()
+        run_options_layout.addWidget(run_button)
+        layout.addLayout(run_options_layout)
+
+        plot_group = QGroupBox("Analysis Plots")
+        plot_layout = QVBoxLayout(plot_group)
+        view_mode_layout = QHBoxLayout()
+        self.single_view_radio = QRadioButton("Single Plot View (Flipper)")
+        self.single_view_radio.setChecked(True)
+        self.grid_view_radio = QRadioButton("Grid View")
+        view_mode_layout.addWidget(self.single_view_radio)
+        view_mode_layout.addWidget(self.grid_view_radio)
+        plot_layout.addLayout(view_mode_layout)
+
+        self.view_stack = QStackedWidget()
+        plot_layout.addWidget(self.view_stack)
+
+        single_view_widget = QWidget()
+        single_view_layout = QVBoxLayout(single_view_widget)
+        self.analysis_plot_stack = QStackedWidget()
+        self.analysis_plot_titles = []
+        nav_layout = QHBoxLayout()
+        prev_button = QPushButton("< Previous")
+        self.analysis_plot_title_label = QLabel("Run analysis to see plots")
+        self.analysis_plot_title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        next_button = QPushButton("Next >")
+        prev_button.clicked.connect(lambda: self._cycle_analysis_plot(-1))
+        next_button.clicked.connect(lambda: self._cycle_analysis_plot(1))
+        nav_layout.addWidget(prev_button)
+        nav_layout.addWidget(self.analysis_plot_title_label, 1)
+        nav_layout.addWidget(next_button)
+        single_view_layout.addLayout(nav_layout)
+        single_view_layout.addWidget(self.analysis_plot_stack, 1)
+        self.view_stack.addWidget(single_view_widget)
+
+        grid_view_widget = QWidget()
+        self.analysis_grid_layout = QGridLayout(grid_view_widget)
+        self.view_stack.addWidget(grid_view_widget)
+        self.single_view_radio.toggled.connect(self._toggle_analysis_view_mode)
+        self.digestion_plot_together_checkbox.toggled.connect(
+            lambda: self._update_digestion_plots(self.last_digestion_data))
+
+        layout.addWidget(plot_group, 1)
+        return tab
+
+    def _run_digestion_analysis(self):
+        """Execute the digestion analysis script."""
+        seq_file = self.analysis_seq_edit.text()
+        if not seq_file:
+            QMessageBox.warning(self, "Input Error", "A protein sequence file is required.")
+            return
+        peptide_files = [self.analysis_peptide_list.item(i).text()
+                        for i in range(self.analysis_peptide_list.count())]
+        if not peptide_files:
+            QMessageBox.warning(self, "Input Error", "At least one peptide assignment file is required.")
+            return
+        args = ["--sequence", seq_file, "--peptides"] + peptide_files
+        self.main_window._run_script("analyze_digestion.py", args)
+
+    def _clear_digestion_inputs(self):
+        """Clear all input fields in the Digestion Analysis tab."""
+        self.analysis_seq_edit.clear()
+        self.analysis_peptide_list.clear()
+
+    # --- Digestion Analysis Plotting ---
+    def _create_plot_page(self, canvas):
+        """Creates a widget page containing a matplotlib canvas with toolbar."""
+        page = QWidget()
+        layout = QVBoxLayout(page)
+        toolbar = NavigationToolbar(canvas, page)
+        layout.addWidget(toolbar)
+        layout.addWidget(canvas)
+        return page
+
+    def _toggle_analysis_view_mode(self, checked):
+        """Switch between single plot view and grid view."""
+        if self.single_view_radio.isChecked():
+            self.view_stack.setCurrentIndex(0)
+        else:
+            self.view_stack.setCurrentIndex(1)
+
+    def _update_digestion_plots(self, data):
+        """Update all digestion analysis plots based on received data."""
+        if data is None:
+            return
+        self.last_digestion_data = data
+
+        # Save the current plot index before clearing
+        current_index = self.analysis_plot_stack.currentIndex() if self.analysis_plot_stack.count() > 0 else 0
+
+        while self.analysis_plot_stack.count() > 0:
+            widget = self.analysis_plot_stack.widget(0)
+            self.analysis_plot_stack.removeWidget(widget)
+            widget.deleteLater()
+        while self.analysis_grid_layout.count() > 0:
+            item = self.analysis_grid_layout.takeAt(0)
+            if item and item.widget():
+                item.widget().deleteLater()
+
+        self.analysis_plot_titles = []
+        file_keys = [k for k in data.keys() if k not in ["protein_sequence_length", "error"]]
+        if not file_keys:
+            return
+        seq_len = data["protein_sequence_length"]
+
+        plot_functions = [self._plot_coverage_map, self._plot_redundancy,
+                         self._plot_length_distribution, self._plot_cleavage_preferences]
+        plot_titles_base = ["Coverage Map", "Redundancy Plot",
+                           "Peptide Length Distribution", "Cleavage Site Preferences"]
+
+        # Store plot generation info for creating both single and grid views
+        plots_to_create = []
+
+        if self.digestion_plot_together_checkbox.isChecked() or len(file_keys) == 1:
+            self.analysis_plot_titles = plot_titles_base
+            for i, func in enumerate(plot_functions):
+                args = (data, file_keys, seq_len) if i < 2 else (data, file_keys)
+                plots_to_create.append((func, args))
+        else:
+            for base_title, func in zip(plot_titles_base, plot_functions):
+                for key in file_keys:
+                    args = (data, [key], seq_len) if func in [self._plot_coverage_map,
+                           self._plot_redundancy] else (data, [key])
+                    plots_to_create.append((func, args))
+                    self.analysis_plot_titles.append(f"{base_title} - {os.path.basename(key)}")
+
+        # Create plots for single view (stack)
+        for func, args in plots_to_create:
+            canvas = MplCanvas()
+            func(canvas.axes, *args)
+            canvas.fig.tight_layout()
+            self.analysis_plot_stack.addWidget(self._create_plot_page(canvas))
+
+        # Create separate plots for grid view
+        num_plots = len(plots_to_create)
+        if num_plots > 0:
+            cols = 2
+            rows = (num_plots + cols - 1) // cols
+            for i, (func, args) in enumerate(plots_to_create):
+                grid_canvas = MplCanvas()
+                func(grid_canvas.axes, *args)
+                grid_canvas.fig.tight_layout()
+                grid_page = self._create_plot_page(grid_canvas)
+                self.analysis_grid_layout.addWidget(grid_page, i // cols, i % cols)
+
+        self.analysis_plot_stack.setCurrentIndex(min(current_index, self.analysis_plot_stack.count() - 1))
+        self._update_analysis_nav_ui()
+
+    def _cycle_analysis_plot(self, direction):
+        """Navigate between plots in single view mode."""
+        if not self.analysis_plot_stack.count():
+            return
+        current_index = self.analysis_plot_stack.currentIndex()
+        new_index = (current_index + direction) % self.analysis_plot_stack.count()
+        self.analysis_plot_stack.setCurrentIndex(new_index)
+        self._update_analysis_nav_ui()
+
+    def _update_analysis_nav_ui(self):
+        """Update the navigation label showing current plot info."""
+        index = self.analysis_plot_stack.currentIndex()
+        if index < len(self.analysis_plot_titles):
+            self.analysis_plot_title_label.setText(
+                f"Plot {index + 1} of {len(self.analysis_plot_titles)}: {self.analysis_plot_titles[index]}")
+
+    def _plot_coverage_map(self, ax, data, file_keys, seq_len):
+        """Plot peptide coverage map."""
+        colors = plt.colormaps.get_cmap('viridis')(np.linspace(0, 1, len(file_keys)))
+        all_handles = [Patch(color=colors[i], label=os.path.basename(key)) for i, key in enumerate(file_keys)]
+        all_peptide_lists = [data[key]["coverage_data"] for key in file_keys]
+        max_len = max(len(p) for p in all_peptide_lists) if all_peptide_lists else 0
+        y_pos, tick_positions, tick_labels = 0, [], []
+        for i in range(max_len):
+            group_start_y = y_pos
+            for j, p_list in enumerate(all_peptide_lists):
+                if i < len(p_list):
+                    start, end = p_list[i]
+                    ax.hlines(y=y_pos, xmin=start, xmax=end, color=colors[j], lw=4)
+                    y_pos += 1
+            if y_pos > group_start_y:
+                tick_positions.append(group_start_y + (y_pos - group_start_y - 1) / 2)
+                tick_labels.append(str(i + 1))
+            if y_pos > 0 and len(all_peptide_lists) > 1:
+                ax.axhline(y=y_pos - 0.5, color='grey', linestyle=':', alpha=0.5)
+        ax.set_title("Peptide Coverage Map")
+        ax.set_xlabel("Amino Acid Position")
+        ax.set_ylabel("Peptide Index")
+        ax.set_xlim(0, seq_len + 1)
+        ax.set_ylim(-1, y_pos)
+        ax.set_yticks(tick_positions)
+        ax.set_yticklabels(tick_labels)
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(handles=all_handles, loc=legend_pos)
+        ax.grid(axis='x', linestyle='--', alpha=0.7)
+
+    def _plot_redundancy(self, ax, data, file_keys, seq_len):
+        """Plot residue redundancy (coverage count)."""
+        colors = plt.colormaps.get_cmap('viridis')(np.linspace(0, 1, len(file_keys)))
+        x_axis = np.arange(1, seq_len + 1)
+        for i, key in enumerate(file_keys):
+            ax.plot(x_axis, data[key]["redundancy_data"], label=os.path.basename(key), color=colors[i])
+        ax.set_title("Residue Redundancy")
+        ax.set_xlabel("Amino Acid Position")
+        ax.set_ylabel("Redundancy (Coverage Count)")
+        ax.set_xlim(0, seq_len + 1)
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(loc=legend_pos)
+        ax.grid(True, linestyle='--', alpha=0.7)
+
+    def _plot_length_distribution(self, ax, data, file_keys):
+        """Plot peptide length distribution."""
+        colors = plt.colormaps.get_cmap('viridis')(np.linspace(0, 1, len(file_keys)))
+        labels = list(data[file_keys[0]]["length_distribution"].keys())
+        x = np.arange(len(labels))
+        num_files = len(file_keys)
+        width = 0.8 / (num_files if num_files > 0 else 1)
+        for i, key in enumerate(file_keys):
+            counts = list(data[key]["length_distribution"].values())
+            offset = width * i
+            ax.bar(x + offset - (width * (num_files -1) / 2), counts, width,
+                  label=os.path.basename(key), color=colors[i])
+        ax.set_title("Peptide Length Distribution")
+        ax.set_xlabel("Peptide Length (Amino Acids)")
+        ax.set_ylabel("Number of Peptides")
+        ax.set_xticks(x)
+        ax.set_xticklabels(labels)
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(loc=legend_pos)
+
+    def _plot_cleavage_preferences(self, ax, data, file_keys):
+        """Plot cleavage site preferences (P1 position)."""
+        colors = plt.colormaps.get_cmap('viridis')(np.linspace(0, 1, len(file_keys)))
+        aa_labels = sorted(data[file_keys[0]]["cleavage_preferences"].keys())
+        x = np.arange(len(aa_labels))
+        num_files = len(file_keys)
+        width = 0.8 / (num_files if num_files > 0 else 1)
+        for i, key in enumerate(file_keys):
+            counts = [data[key]["cleavage_counts"].get(aa, 0) for aa in aa_labels]
+            offset = width * i
+            rects = ax.bar(x + offset - (width * (num_files - 1) / 2), counts, width,
+                          label=os.path.basename(key), color=colors[i])
+            ax.bar_label(rects, labels=[f'{c}' for c in counts], padding=3, fontsize=8)
+        ax.set_title("Cleavage Site Preferences (P1 Position)")
+        ax.set_xlabel("P1 Amino Acid")
+        ax.set_ylabel("Cleavage Count")
+        ax.set_xticks(x)
+        ax.set_xticklabels(aa_labels)
+        legend_pos = self.legend_position_combo.currentText()
+        ax.legend(loc=legend_pos)
+        if ax.get_ylim()[1] > 0:
+            ax.set_ylim(top=ax.get_ylim()[1] * 1.15)

@@ -23,6 +23,7 @@ from tabs.md2pfact_tab import MD2PfactTab
 from tabs.pfact2dpred_tab import Pfact2DpredTab
 from tabs.isotopes_tab import IsotopesTab
 from tabs.utilities_tab import UtilitiesTab
+from tabs.analysis_tab import AnalysisTab
 
 # --- NEW Global Configuration and Path Setup ---
 # This logic determines the correct paths whether running as a script or a frozen app.
@@ -81,11 +82,13 @@ class ExPfactGUI(QMainWindow):
         self.pfact2dpred_tab = Pfact2DpredTab(self)
         self.isotopes_tab = IsotopesTab(self)
         self.utilities_tab = UtilitiesTab(self)
+        self.analysis_tab = AnalysisTab(self)
 
         self.tab_widget.addTab(self.expfact_tab, "ExPfact Fitting")
         self.tab_widget.addTab(self.md2pfact_tab, "MD to Pfact")
         self.tab_widget.addTab(self.pfact2dpred_tab, "Pfact to Dpred")
         self.tab_widget.addTab(self.isotopes_tab, "Isotopic Envelopes")
+        self.tab_widget.addTab(self.analysis_tab, "Analysis")
         self.tab_widget.addTab(self.utilities_tab, "Utilities")
 
         # Connect signals between tabs for cross-communication
