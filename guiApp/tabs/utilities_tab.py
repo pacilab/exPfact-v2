@@ -10,7 +10,7 @@ import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QDoubleSpinBox, QComboBox,
-    QMessageBox, QGroupBox, QRadioButton, QTabWidget
+    QMessageBox, QGroupBox, QRadioButton, QTabWidget, QButtonGroup
 )
 
 class UtilitiesTab(QWidget):
@@ -51,6 +51,38 @@ class UtilitiesTab(QWidget):
         hb_csv.addWidget(self.dnyx_csv_edit)
         hb_csv.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.dnyx_csv_edit, "DynamX CSV File")))
         form.addRow("DynamX .csv File:", hb_csv)
+
+        # Input time unit
+        input_time_layout = QHBoxLayout()
+        self.dnyx_input_time_group = QButtonGroup(self)
+        self.dnyx_input_time_sec = QRadioButton("sec")
+        self.dnyx_input_time_min = QRadioButton("min")
+        self.dnyx_input_time_hr = QRadioButton("hr")
+        self.dnyx_input_time_group.addButton(self.dnyx_input_time_sec)
+        self.dnyx_input_time_group.addButton(self.dnyx_input_time_min)
+        self.dnyx_input_time_group.addButton(self.dnyx_input_time_hr)
+        self.dnyx_input_time_min.setChecked(True)  # Default
+        input_time_layout.addWidget(self.dnyx_input_time_sec)
+        input_time_layout.addWidget(self.dnyx_input_time_min)
+        input_time_layout.addWidget(self.dnyx_input_time_hr)
+        input_time_layout.addStretch()
+        form.addRow("Input Time Unit (CSV):", input_time_layout)
+
+        # Output time unit
+        output_time_layout = QHBoxLayout()
+        self.dnyx_output_time_group = QButtonGroup(self)
+        self.dnyx_output_time_sec = QRadioButton("sec")
+        self.dnyx_output_time_min = QRadioButton("min")
+        self.dnyx_output_time_hr = QRadioButton("hr")
+        self.dnyx_output_time_group.addButton(self.dnyx_output_time_sec)
+        self.dnyx_output_time_group.addButton(self.dnyx_output_time_min)
+        self.dnyx_output_time_group.addButton(self.dnyx_output_time_hr)
+        self.dnyx_output_time_hr.setChecked(True)  # Default
+        output_time_layout.addWidget(self.dnyx_output_time_sec)
+        output_time_layout.addWidget(self.dnyx_output_time_min)
+        output_time_layout.addWidget(self.dnyx_output_time_hr)
+        output_time_layout.addStretch()
+        form.addRow("Output Time Unit (.dexp):", output_time_layout)
 
         self.dnyx_norm_method_combo = QComboBox()
         self.dnyx_norm_method_combo.addItems(["1: Theoretical MaxUptake", "2: Fully Deuterated Sample"])
@@ -289,6 +321,25 @@ class UtilitiesTab(QWidget):
         args = [self.dnyx_csv_edit.text(), "--norm_method", self.dnyx_norm_method_combo.currentText().split(':')[0]]
         if self.dnyx_norm_method_combo.currentIndex() == 0:
             args.extend(["--d2o_perc", str(self.dnyx_d2o_perc_spin.value())])
+
+        # Get selected input time unit
+        if self.dnyx_input_time_sec.isChecked():
+            input_time_unit = "sec"
+        elif self.dnyx_input_time_min.isChecked():
+            input_time_unit = "min"
+        else:
+            input_time_unit = "hr"
+        args.extend(["--input_time_unit", input_time_unit])
+
+        # Get selected output time unit
+        if self.dnyx_output_time_sec.isChecked():
+            output_time_unit = "sec"
+        elif self.dnyx_output_time_min.isChecked():
+            output_time_unit = "min"
+        else:
+            output_time_unit = "hr"
+        args.extend(["--output_time_unit", output_time_unit])
+
         self.main_window._run_script("process_DnXcluster.py", args)
 
     def _run_cross_validation(self):

@@ -3,7 +3,7 @@ DynamX Cluster File to exPfact Format Converter
 -----------------------------------------------
 
 This script processes a DynamX cluster CSV file and generates:
-  - An assignment file (.list) representing peptide coverage
+  - An assignment file (.ass) representing peptide coverage
   - A normalized uptake file (.dexp) compatible with exPfact
 
 Normalization options:
@@ -19,6 +19,25 @@ import numpy as np
 import os
 import sys
 
+def convert_time_units(time_value, from_unit, to_unit):
+    """Convert time from one unit to another via seconds as base unit."""
+    # Convert to seconds first
+    to_seconds = {
+        'sec': 1,
+        'min': 60,
+        'hr': 3600
+    }
+
+    # Convert from seconds to target unit
+    from_seconds = {
+        'sec': 1,
+        'min': 1/60,
+        'hr': 1/3600
+    }
+
+    time_in_seconds = time_value * to_seconds[from_unit]
+    return time_in_seconds * from_seconds[to_unit]
+
 def main():
     parser = argparse.ArgumentParser(description="Convert DynamX cluster file to exPfact format.")
     parser.add_argument("infile", help="Path to input CSV file (DynamX cluster export)")
@@ -26,11 +45,17 @@ def main():
                         help="Normalization method: 1 = theoretical max uptake; 2 = fully deuterated sample")
     parser.add_argument("--d2o_perc", type=float, default=None,
                         help="D2O percentage (only required for norm_method=1)")
+    parser.add_argument("--input_time_unit", choices=["sec", "min", "hr"], default="min",
+                        help="Time unit in the input DynamX CSV file (default: min)")
+    parser.add_argument("--output_time_unit", choices=["sec", "min", "hr"], default="hr",
+                        help="Time unit for the output .dexp file (default: hr)")
     args = parser.parse_args()
 
     infile = args.infile
     norm_method = args.norm_method
     d2o_perc = args.d2o_perc
+    input_time_unit = args.input_time_unit
+    output_time_unit = args.output_time_unit
 
     if not os.path.isfile(infile):
         print(f"Error: file '{infile}' not found.")
@@ -38,6 +63,9 @@ def main():
 
     alldata = pd.read_csv(infile)
     print(f"Converting DynamX cluster '{infile}' into exPfact input files.\n")
+    print("Time unit conversion:")
+    print(f"  Input (DynamX CSV): {input_time_unit}")
+    print(f"  Output (.dexp file): {output_time_unit}\n")
 
     # Mass correction
     alldata['Dt'] = alldata['Center'] * alldata['z'] - alldata['z']
@@ -53,7 +81,7 @@ def main():
     for i, s in enumerate(states, 1):
         print(f"  {i}) {s}")
 
-    print("\nLabeling times (minutes):")
+    print(f"\nLabeling times (input unit = {input_time_unit}):")
     for i, t in enumerate(times, 1):
         print(f"  {i}) {t:5.1f}")
 
@@ -96,13 +124,15 @@ def main():
 
         # Assignment file
         basename = os.path.splitext(os.path.basename(infile))[0]
-        ass_path = f"{basename}_{state}.list"        
+        ass_path = f"{basename}_{state}.ass"        
         with open(ass_path, 'w') as f:
             for i, (start, end) in enumerate(peptides):
                 f.write(f"{i+1} {start} {end} {sequences[i]}\n")
 
         dexp = np.zeros((len(peptides)+1, len(times)))
-        dexp[0] = times / 60  # Convert minutes to hours
+        # Convert times from input unit to output unit
+        converted_times = np.array([convert_time_units(t, input_time_unit, output_time_unit) for t in times])
+        dexp[0] = converted_times
 
         for i, (start, end) in enumerate(peptides, 1):
             sub = data[(data['Start'] == start) & (data['End'] == end)]
@@ -126,7 +156,7 @@ def main():
                         dt = (data_t['Dt'] - control) / (maxUptake - control)
                         dt = dt.mean()
                 else:
-                    print(f"  Missing time {t} min for peptide {sequences[i-1]} in {state}")
+                    print(f"  Missing time {t} {input_time_unit} for peptide {sequences[i-1]} in {state}")
                     dt = np.nan
 
                 dt = min(max(dt, 0), 1) if not np.isnan(dt) else 0
