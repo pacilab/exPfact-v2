@@ -108,7 +108,8 @@ def main():
             all_results[os.path.basename(peptide_file)] = {"error": f"An error occurred processing {peptide_file}: {str(e)}"}
     
     all_results["protein_sequence_length"] = len(sequence)
-    
+    all_results["protein_sequence"] = sequence
+
     print(json.dumps(all_results))
 
 if __name__ == "__main__":

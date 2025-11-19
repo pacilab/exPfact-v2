@@ -10,10 +10,11 @@ import os
 import numpy as np
 import matplotlib.pyplot as plt
 from matplotlib.patches import Patch
+from matplotlib.ticker import MaxNLocator
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
     QPushButton, QComboBox, QGroupBox, QListWidget, QLabel, QMessageBox, QCheckBox,
-    QTabWidget, QRadioButton, QStackedWidget, QGridLayout
+    QTabWidget, QRadioButton, QStackedWidget, QGridLayout, QTextEdit
 )
 from PyQt6.QtCore import Qt
 
@@ -415,6 +416,25 @@ class AnalysisTab(QWidget):
         nav_layout.addWidget(next_button)
         single_view_layout.addLayout(nav_layout)
         single_view_layout.addWidget(self.analysis_plot_stack, 1)
+
+        # Add statistics text area below plots
+        stats_container_layout = QHBoxLayout()
+        self.analysis_stats_text = QTextEdit()
+        self.analysis_stats_text.setReadOnly(True)
+        self.analysis_stats_text.setMaximumHeight(150)
+        self.analysis_stats_text.setVisible(False)  # Hidden by default
+        stats_container_layout.addWidget(self.analysis_stats_text)
+
+        # Add Save Statistics button
+        self.save_stats_button = QPushButton("💾 Save Statistics")
+        self.save_stats_button.setMaximumWidth(150)
+        self.save_stats_button.setMaximumHeight(150)
+        self.save_stats_button.setVisible(False)  # Hidden by default
+        self.save_stats_button.clicked.connect(self._save_statistics)
+        stats_container_layout.addWidget(self.save_stats_button)
+
+        single_view_layout.addLayout(stats_container_layout)
+
         self.view_stack.addWidget(single_view_widget)
 
         grid_view_widget = QWidget()
@@ -482,7 +502,7 @@ class AnalysisTab(QWidget):
                 item.widget().deleteLater()
 
         self.analysis_plot_titles = []
-        file_keys = [k for k in data.keys() if k not in ["protein_sequence_length", "error"]]
+        file_keys = [k for k in data.keys() if k not in ["protein_sequence_length", "protein_sequence", "error"]]
         if not file_keys:
             return
         seq_len = data["protein_sequence_length"]
@@ -545,6 +565,167 @@ class AnalysisTab(QWidget):
         if index < len(self.analysis_plot_titles):
             self.analysis_plot_title_label.setText(
                 f"Plot {index + 1} of {len(self.analysis_plot_titles)}: {self.analysis_plot_titles[index]}")
+            # Update statistics text area visibility and content
+            self._update_statistics_display(index)
+
+    def _update_statistics_display(self, plot_index):
+        """Update statistics text area based on current plot."""
+        if not self.last_digestion_data or plot_index >= len(self.analysis_plot_titles):
+            self.analysis_stats_text.setVisible(False)
+            self.save_stats_button.setVisible(False)
+            return
+
+        title = self.analysis_plot_titles[plot_index]
+
+        # Check if this is a Coverage Map or Redundancy plot
+        if "Coverage Map" in title:
+            stats_html = self._generate_coverage_statistics()
+            self.analysis_stats_text.setHtml(stats_html)
+            self.analysis_stats_text.setVisible(True)
+            self.save_stats_button.setVisible(True)
+        elif "Redundancy" in title:
+            stats_html = self._generate_redundancy_statistics()
+            self.analysis_stats_text.setHtml(stats_html)
+            self.analysis_stats_text.setVisible(True)
+            self.save_stats_button.setVisible(True)
+        else:
+            self.analysis_stats_text.setVisible(False)
+            self.save_stats_button.setVisible(False)
+
+    def _save_statistics(self):
+        """Save the current statistics to a text file."""
+        from PyQt6.QtWidgets import QFileDialog
+        import datetime
+
+        # Get plain text from the HTML content
+        plain_text = self.analysis_stats_text.toPlainText()
+
+        if not plain_text.strip():
+            QMessageBox.warning(self, "No Data", "No statistics to save.")
+            return
+
+        # Generate default filename with timestamp
+        timestamp = datetime.datetime.now().strftime("%Y%m%d_%H%M%S")
+        current_index = self.analysis_plot_stack.currentIndex()
+        plot_type = "coverage" if "Coverage" in self.analysis_plot_titles[current_index] else "redundancy"
+        default_filename = f"digestion_stats_{plot_type}_{timestamp}.txt"
+
+        # Open file dialog
+        file_path, _ = QFileDialog.getSaveFileName(
+            self,
+            "Save Statistics",
+            default_filename,
+            "Text Files (*.txt);;All Files (*)"
+        )
+
+        if file_path:
+            try:
+                with open(file_path, 'w', encoding='utf-8') as f:
+                    # Write header
+                    f.write("=" * 70 + "\n")
+                    f.write("ExPfact Suite - Digestion Analysis Statistics\n")
+                    f.write(f"Generated: {datetime.datetime.now().strftime('%Y-%m-%d %H:%M:%S')}\n")
+                    f.write("=" * 70 + "\n\n")
+                    # Write statistics
+                    f.write(plain_text)
+                    f.write("\n\n" + "=" * 70 + "\n")
+
+                QMessageBox.information(self, "Success", f"Statistics saved to:\n{file_path}")
+            except Exception as e:
+                QMessageBox.critical(self, "Error", f"Failed to save statistics:\n{str(e)}")
+
+    def _generate_coverage_statistics(self):
+        """Generate HTML formatted coverage statistics."""
+        data = self.last_digestion_data
+        file_keys = [k for k in data.keys() if k not in ["protein_sequence_length", "protein_sequence", "error"]]
+        seq_len = data["protein_sequence_length"]
+        sequence = data.get("protein_sequence", "")
+
+        html = "<div style='font-family: monospace; font-size: 10pt;'>"
+        html += "<h3 style='color: #2e5090;'>Coverage Statistics</h3>"
+        html += "<hr style='border: 1px solid #999;'>"
+
+        for key in file_keys:
+            # Calculate coverage
+            coverage = np.zeros(seq_len, dtype=bool)
+            for start, end in data[key]["coverage_data"]:
+                if 1 <= start <= end <= seq_len:
+                    coverage[start-1:end] = True
+
+            covered_count = np.sum(coverage)
+            coverage_percent = (covered_count / seq_len) * 100 if seq_len > 0 else 0
+
+            # Find uncovered positions
+            uncovered_positions = [i+1 for i in range(seq_len) if not coverage[i]]
+            uncovered_with_aa = [f"{pos}({sequence[pos-1]})" for pos in uncovered_positions[:20]] if sequence else [str(pos) for pos in uncovered_positions[:20]]
+
+            file_label = os.path.basename(key)
+            html += f"<p><strong style='color: #2e5090;'>{file_label}:</strong></p>"
+            html += f"<p style='color: #28a745; margin-left: 20px;'>✓ Coverage: {coverage_percent:.1f}% ({covered_count}/{seq_len} positions)</p>"
+
+            if uncovered_positions:
+                uncovered_str = ", ".join(uncovered_with_aa)
+                if len(uncovered_positions) > 20:
+                    uncovered_str += f" ... and {len(uncovered_positions) - 20} more"
+                html += f"<p style='color: #dc3545; margin-left: 20px;'>✗ Uncovered ({len(uncovered_positions)}): {uncovered_str}</p>"
+            else:
+                html += f"<p style='color: #28a745; margin-left: 20px;'>✓ All positions covered!</p>"
+
+        html += "</div>"
+        return html
+
+    def _generate_redundancy_statistics(self):
+        """Generate HTML formatted redundancy statistics."""
+        data = self.last_digestion_data
+        file_keys = [k for k in data.keys() if k not in ["protein_sequence_length", "protein_sequence", "error"]]
+
+        html = "<div style='font-family: monospace; font-size: 10pt;'>"
+        html += "<h3 style='color: #2e5090;'>Redundancy Statistics</h3>"
+        html += "<hr style='border: 1px solid #999;'>"
+
+        for key in file_keys:
+            redundancy_array = np.array(data[key]["redundancy_data"])
+
+            # Calculate average (only for covered positions)
+            covered_positions = redundancy_array > 0
+            if np.any(covered_positions):
+                avg_redundancy = np.mean(redundancy_array[covered_positions])
+            else:
+                avg_redundancy = 0
+
+            # Find max redundancy and positions
+            max_redundancy = np.max(redundancy_array)
+            max_positions = [i+1 for i in range(len(redundancy_array)) if redundancy_array[i] == max_redundancy]
+
+            # Find min redundancy (excluding zeros) and positions
+            nonzero_redundancy = redundancy_array[covered_positions]
+            if len(nonzero_redundancy) > 0:
+                min_redundancy = np.min(nonzero_redundancy)
+                min_positions = [i+1 for i in range(len(redundancy_array))
+                               if redundancy_array[i] == min_redundancy and redundancy_array[i] > 0]
+            else:
+                min_redundancy = 0
+                min_positions = []
+
+            file_label = os.path.basename(key)
+            html += f"<p><strong style='color: #2e5090;'>{file_label}:</strong></p>"
+            html += f"<p style='color: #007bff; margin-left: 20px;'>◆ Average Redundancy: {avg_redundancy:.2f}</p>"
+
+            # Format max positions (limit to first 15)
+            max_pos_str = ", ".join(map(str, max_positions[:15]))
+            if len(max_positions) > 15:
+                max_pos_str += f" ... and {len(max_positions) - 15} more"
+            html += f"<p style='color: #28a745; margin-left: 20px;'>▲ Max Redundancy: {max_redundancy} at positions: {max_pos_str}</p>"
+
+            # Format min positions (limit to first 15)
+            if min_positions:
+                min_pos_str = ", ".join(map(str, min_positions[:15]))
+                if len(min_positions) > 15:
+                    min_pos_str += f" ... and {len(min_positions) - 15} more"
+                html += f"<p style='color: #fd7e14; margin-left: 20px;'>▼ Min Redundancy: {min_redundancy} at positions: {min_pos_str}</p>"
+
+        html += "</div>"
+        return html
 
     def _plot_coverage_map(self, ax, data, file_keys, seq_len):
         """Plot peptide coverage map."""
@@ -572,6 +753,7 @@ class AnalysisTab(QWidget):
         ax.set_ylim(-1, y_pos)
         ax.set_yticks(tick_positions)
         ax.set_yticklabels(tick_labels)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
         legend_pos = self.legend_position_combo.currentText()
         ax.legend(handles=all_handles, loc=legend_pos)
         ax.grid(axis='x', linestyle='--', alpha=0.7)
@@ -586,6 +768,8 @@ class AnalysisTab(QWidget):
         ax.set_xlabel("Amino Acid Position")
         ax.set_ylabel("Redundancy (Coverage Count)")
         ax.set_xlim(0, seq_len + 1)
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
         legend_pos = self.legend_position_combo.currentText()
         ax.legend(loc=legend_pos)
         ax.grid(True, linestyle='--', alpha=0.7)
@@ -607,6 +791,7 @@ class AnalysisTab(QWidget):
         ax.set_ylabel("Number of Peptides")
         ax.set_xticks(x)
         ax.set_xticklabels(labels)
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
         legend_pos = self.legend_position_combo.currentText()
         ax.legend(loc=legend_pos)
 
@@ -628,6 +813,7 @@ class AnalysisTab(QWidget):
         ax.set_ylabel("Cleavage Count")
         ax.set_xticks(x)
         ax.set_xticklabels(aa_labels)
+        ax.yaxis.set_major_locator(MaxNLocator(integer=True))
         legend_pos = self.legend_position_combo.currentText()
         ax.legend(loc=legend_pos)
         if ax.get_ylim()[1] > 0:
