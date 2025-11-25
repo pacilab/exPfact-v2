@@ -10,6 +10,16 @@ from read import read_assignments, read_configuration, read_dexp, read_pfact, re
 from write import write_diff, write_dpred, write_pfact
 from logger import log
 
+def init_worker():
+    """
+    Initialize worker process with proper CPU affinity.
+    This fixes the 'Core 0 jail' issue where all processes get pinned to CPU 0.
+    """
+    try:
+        os.sched_setaffinity(0, list(range(os.cpu_count())))
+    except AttributeError:
+        pass
+
 def build_assignment_matrix(assignments_list, num_residues):
     num_peptides = len(assignments_list)
     pep_map = np.zeros((num_peptides, num_residues), dtype=np.float32)
@@ -140,7 +150,7 @@ def main(argv):
     if config["use_torch"] and config["torch_opts"].get("device") == "cuda":
         torch.multiprocessing.set_start_method('spawn', force=True)
 
-    with Pool(config["n_cores"]) as pool:
+    with Pool(config["n_cores"], initializer=init_worker) as pool:
         pool.starmap(run, args)
     log.info(f"ExPfact ends, total time: {time.time() - tic:.3f} s")
 
