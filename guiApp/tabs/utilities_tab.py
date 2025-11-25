@@ -259,6 +259,29 @@ class UtilitiesTab(QWidget):
         self.gen_pep_count_exact_radio.toggled.connect(self._toggle_pep_count_mode)
         self._toggle_pep_count_mode(True)
 
+        # ln(p) Value Mode for Random
+        self.lnp_mode_random_group = QGroupBox("ln(p) Value Mode")
+        lnp_mode_random_layout = QHBoxLayout()
+        self.gen_lnp_random_mode_radio = QRadioButton("Random")
+        self.gen_lnp_fixed_mode_radio = QRadioButton("Fixed")
+        self.gen_lnp_random_mode_radio.setChecked(True)
+        lnp_mode_random_layout.addWidget(self.gen_lnp_random_mode_radio)
+        lnp_mode_random_layout.addWidget(self.gen_lnp_fixed_mode_radio)
+        self.lnp_mode_random_group.setLayout(lnp_mode_random_layout)
+        random_pep_layout.addRow(self.lnp_mode_random_group)
+
+        self.fixed_lnp_random_widget = QWidget()
+        fixed_lnp_random_layout = QFormLayout(self.fixed_lnp_random_widget)
+        fixed_lnp_random_layout.setContentsMargins(0, 0, 0, 0)
+        self.gen_fixed_lnp_random_input = QDoubleSpinBox()
+        self.gen_fixed_lnp_random_input.setRange(-100.0, 100.0)
+        self.gen_fixed_lnp_random_input.setValue(10.0)
+        fixed_lnp_random_layout.addRow("Fixed ln(p) Value:", self.gen_fixed_lnp_random_input)
+        random_pep_layout.addRow(self.fixed_lnp_random_widget)
+
+        self.gen_lnp_fixed_mode_radio.toggled.connect(self.fixed_lnp_random_widget.setVisible)
+        self.fixed_lnp_random_widget.setVisible(False)
+
         form.addRow(self.random_pep_options_widget)
 
         # --- Options for Overlapping ---
@@ -370,6 +393,8 @@ class UtilitiesTab(QWidget):
                 args.extend(["--num_pep", str(self.gen_num_peptides_input.value())])
             else:
                 args.extend(["--pep_ratio", str(self.gen_pep_ratio_input.value())])
+            if self.gen_lnp_fixed_mode_radio.isChecked():
+                args.extend(["--fixed_lnp", str(self.gen_fixed_lnp_random_input.value())])
         else:
             args.extend(["--peptide_length", str(self.gen_peptide_len_input.value())])
             if self.gen_lnp_fixed_radio.isChecked():
