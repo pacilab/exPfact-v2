@@ -24,7 +24,7 @@ def build_assignment_matrix(assignments_list, num_residues):
     num_peptides = len(assignments_list)
     pep_map = np.zeros((num_peptides, num_residues), dtype=np.float32)
     for i, row in enumerate(assignments_list):
-        start_res_idx = int(row[1]) - 1
+        start_res_idx = int(row[1])
         end_res_idx = int(row[2])
         if start_res_idx >= 0 and end_res_idx <= num_residues:
             pep_map[i, start_res_idx:end_res_idx] = 1.0
