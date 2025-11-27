@@ -31,7 +31,8 @@ def run_pfact2dpred(
     seq_file: str = "",
     out: Optional[str] = None,
     nrep: int = 1,
-    eps: float = 0.0
+    eps: float = 0.0,
+    n_term_exclude: int = 1
 ) -> None:
     """
     Run the protection factor to deuterium uptake prediction process.
@@ -58,6 +59,8 @@ def run_pfact2dpred(
         Number of replicates to generate.
     eps : float
         Standard deviation of Gaussian noise to add (0 disables).
+    n_term_exclude : int
+        Number of N-terminal residues to exclude from each peptide (default=1).
     """
     log.info("Running pfact2dpred")
 
@@ -75,7 +78,7 @@ def run_pfact2dpred(
     outfiles: List[str] = []
     for i in range(1, nrep + 1):
         outfile = f"{out}{i}" if nrep > 1 else out
-        dpred = calculate_dpred(pfact, times, kint, assignments)
+        dpred = calculate_dpred(pfact, times, kint, assignments, n_term_exclude)
         write_dpred(outfile, dpred, times, eps)
         outfiles.append(f"{outfile}.Dpred")
 
@@ -98,6 +101,7 @@ if __name__ == '__main__':
     parser.add_argument("--out", required=False, default="dpred")
     parser.add_argument("--nrep", type=int, default=1)
     parser.add_argument("--eps", type=float, default=0.0)
+    parser.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default=1)")
 
     args = parser.parse_args()
 
@@ -111,5 +115,6 @@ if __name__ == '__main__':
         seq_file=args.seq,
         out=args.out,
         nrep=args.nrep,
-        eps=args.eps
+        eps=args.eps,
+        n_term_exclude=getattr(args, 'n_term_exclude', 1)
     )

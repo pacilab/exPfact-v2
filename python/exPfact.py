@@ -20,11 +20,11 @@ def init_worker():
     except AttributeError:
         pass
 
-def build_assignment_matrix(assignments_list, num_residues):
+def build_assignment_matrix(assignments_list, num_residues, n_term_exclude=1):
     num_peptides = len(assignments_list)
     pep_map = np.zeros((num_peptides, num_residues), dtype=np.float32)
     for i, row in enumerate(assignments_list):
-        start_res_idx = int(row[1])
+        start_res_idx = int(row[1]) + n_term_exclude - 1
         end_res_idx = int(row[2])
         if start_res_idx >= 0 and end_res_idx <= num_residues:
             pep_map[i, start_res_idx:end_res_idx] = 1.0
@@ -32,7 +32,7 @@ def build_assignment_matrix(assignments_list, num_residues):
 
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
-        seq, res1, resn, use_torch, torch_opts, method='trust-constr'):
+        seq, res1, resn, use_torch, torch_opts, method='trust-constr', n_term_exclude=1):
     log.info(f"Running ExPfact, output name: {output_file}")
     if use_torch:
         log.info(f"Using PyTorch backend on device: {torch_opts.get('device', 'cpu')}")
@@ -45,7 +45,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     num_residues = len(kint)
     if not pfact:
         if random_steps:
-            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, seed=None)
+            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=None)
             init_array = rand_output[min(rand_output.keys())]
         else:
             init_array = [1 if i not in prolines or i == 0 or i + 1 in pfactor_filter else -1 for i in range(num_residues)]
@@ -53,16 +53,16 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         init_array = read_pfact(pfact)
     bounds = [ (1e-5, 30) if x >= 0 else (-1, -1) for x in init_array ]
     if use_torch:
-        assignment_arg = build_assignment_matrix(assignments, num_residues)
+        assignment_arg = build_assignment_matrix(assignments, num_residues, n_term_exclude)
     else:
         assignment_arg = assignments
-    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, use_torch=use_torch, torch_opts=torch_opts, method=method)
+    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, use_torch=use_torch, torch_opts=torch_opts, method=method, n_term_exclude=n_term_exclude)
     write_pfact(pfit.x, output_file)
-    dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments)
+    dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments, n_term_exclude)
     write_dpred(output_file, dpred_numpy, time_points)
     write_diff(output_file, dpred_numpy, dexp)
-    score_harm = cost_function(pfit.x, dexp, time_points, assignments, harmonic_term, kint, weights)
-    score_no_harm = cost_function(pfit.x, dexp, time_points, assignments, 0.0, kint, weights)
+    score_harm = cost_function(pfit.x, dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude)
+    score_no_harm = cost_function(pfit.x, dexp, time_points, assignments, 0.0, kint, weights, n_term_exclude)
     print(f"Final cost function (with harm): {score_harm}")
     print(f"Final cost function (no harm): {score_no_harm}")
 
@@ -89,6 +89,7 @@ def main(argv):
     parser.add_argument("--torch", action="store_true", help="Use PyTorch Entropy-SGD optimiser")
     parser.add_argument("--torch_opts", type=str, help="JSON string of Entropy-SGD hyper-params")
     parser.add_argument("--force-cpu", action="store_true", help="Force CPU usage even if a GPU is available")
+    parser.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default=1)")
 
 
     if len(argv) > 0 and argv[0].endswith(".json"):
@@ -97,7 +98,7 @@ def main(argv):
         opts = None
     else:
         opts = parser.parse_args(argv)
-        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", }
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, }
         if opts.dexp:
             dexp_data, times_data = read_dexp(opts.dexp)
             config["dexp"] = dexp_data
@@ -119,6 +120,7 @@ def main(argv):
         config.setdefault("use_torch", False)
         config.setdefault("torch_opts", {})
         config.setdefault("force_cpu", False)
+        config.setdefault("n_term_exclude", 1)
 
 
     if config["use_torch"]:
@@ -142,7 +144,7 @@ def main(argv):
             out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
             config.get("temperature"), config.get("sequence"), config.get("res1"),
             config.get("resn"), config.get("use_torch"), config.get("torch_opts"),
-            config.get("method", "trust-constr"),
+            config.get("method", "trust-constr"), config.get("n_term_exclude", 1),
         ))
 
     tic = time.time()

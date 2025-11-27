@@ -39,7 +39,8 @@ def get_residue_rates(cnp.ndarray[DTYPE_t, ndim=1] kint,
 
 def compute_peptide_uptake(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,
                            cnp.ndarray[ITYPE_t, ndim=2] assignments,
-                           cnp.ndarray[DTYPE_t, ndim=1] time_points) -> cnp.ndarray:
+                           cnp.ndarray[DTYPE_t, ndim=1] time_points,
+                           int n_term_exclude=1) -> cnp.ndarray:
     """
     Calculate deuterium uptake for each peptide at each time point.
 
@@ -48,6 +49,7 @@ def compute_peptide_uptake(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,
     residue_rates : array of per-residue exchange rates
     assignments    : [n_fragments x 3] array with [index, start, end] per peptide
     time_points    : exposure times in hours (or seconds)
+    n_term_exclude : number of N-terminal residues to exclude (default=1)
 
     Returns
     -------
@@ -65,7 +67,7 @@ def compute_peptide_uptake(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,
     for i in range(n_peptides):
         start = assignments[i, 1]
         end = assignments[i, 2]
-        for j in range(start, end):
+        for j in range(start + n_term_exclude - 1, end):
             if residue_rates[j] >= 0:
                 n_amides[i] += 1
 
@@ -74,7 +76,7 @@ def compute_peptide_uptake(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,
         start = assignments[i, 1]
         end = assignments[i, 2]
         for k in range(n_times):
-            for j in range(start, end):
+            for j in range(start + n_term_exclude - 1, end):
                 if residue_rates[j] >= 0:
                     dpred[i, k] += exp(-residue_rates[j] * time_points[k])
             dpred[i, k] = (n_amides[i] - dpred[i, k]) / n_amides[i]
@@ -85,7 +87,8 @@ def compute_peptide_uptake(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,
 def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,
                     cnp.ndarray[DTYPE_t, ndim=1] time_points,
                     cnp.ndarray[DTYPE_t, ndim=1] kint,
-                    cnp.ndarray[ITYPE_t, ndim=2] assignments) -> cnp.ndarray:
+                    cnp.ndarray[ITYPE_t, ndim=2] assignments,
+                    int n_term_exclude=1) -> cnp.ndarray:
     """
     Main function to compute predicted uptake matrix.
 
@@ -95,11 +98,12 @@ def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,
     time_points : array of exposure times
     kint        : intrinsic exchange rates
     assignments : peptide fragment assignment matrix
+    n_term_exclude : number of N-terminal residues to exclude (default=1)
 
     Returns
     -------
     dpred : predicted D-uptake per peptide per time point
     """
     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
-    cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake(rates, assignments, time_points)
+    cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake(rates, assignments, time_points, n_term_exclude)
     return dpred

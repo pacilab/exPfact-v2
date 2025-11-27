@@ -24,26 +24,26 @@ def harmonic_score(params: List[float], k: float) -> float:
     return score
 
 def cost_function(params: List[float], *args) -> float:
-    dexp, time_points, assignments, harmonic_term, kint, weights = args
-    dpred = calculate_dpred(np.asarray(params), time_points, kint, assignments)
+    dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude = args
+    dpred = calculate_dpred(np.asarray(params), time_points, kint, assignments, n_term_exclude)
     rms = calculate_rms(dpred, dexp, len(assignments), weights)
     return rms + harmonic_score(params, harmonic_term) if harmonic_term > 0.0 else rms
 
-def do_random_search(kint: np.ndarray, search_steps: int, pfactor_filter: set, dexp: np.ndarray, time_points: np.ndarray, assignments: np.ndarray, harmonic_term: float, prolines: set, weights: Optional[np.ndarray], seed: Optional[int] = None) -> Dict[float, List[float]]:
+def do_random_search(kint: np.ndarray, search_steps: int, pfactor_filter: set, dexp: np.ndarray, time_points: np.ndarray, assignments: np.ndarray, harmonic_term: float, prolines: set, weights: Optional[np.ndarray], n_term_exclude: int = 1, seed: Optional[int] = None) -> Dict[float, List[float]]:
     if seed is None and search_steps == 1: np.random.seed(42)
     elif seed is not None: np.random.seed(seed)
     results = {}
     log.info(f"Starting random search with {search_steps} trials")
     for trial in range(search_steps):
         init = [np.random.uniform(0.01, 30.0) if (i + 1) in pfactor_filter and (i + 1) not in prolines and i != 0 else -1 for i in range(len(kint))]
-        score = cost_function(init, dexp, time_points, assignments, harmonic_term, kint, weights)
+        score = cost_function(init, dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude)
         results[score] = init
         if (trial + 1) % 1000 == 0: log.info(f"  Random trial {trial+1}/{search_steps}, best cost so far: {min(results.keys()):.6f}")
     log.info(f"Random search complete. Best cost: {min(results.keys()):.6f}")
     return results
 
-def predict_dexp(pfact: List[float], time_points: np.ndarray, kint: np.ndarray, assignments: np.ndarray) -> np.ndarray:
-    return calculate_dpred(np.asarray(pfact), time_points, kint, assignments)
+def predict_dexp(pfact: List[float], time_points: np.ndarray, kint: np.ndarray, assignments: np.ndarray, n_term_exclude: int = 1) -> np.ndarray:
+    return calculate_dpred(np.asarray(pfact), time_points, kint, assignments, n_term_exclude)
 
 def fit_pfact(
     init_array: List[float],
@@ -59,11 +59,12 @@ def fit_pfact(
     use_torch: bool = False,
     torch_opts: Optional[dict] = None,
     method: str = 'L-BFGS-B',
+    n_term_exclude: int = 1,
 ):
     """
     Fit protection factors using either the scipy or PyTorch backend.
     """
-    
+
     if not use_torch:
         log.info(f"Using scipy backend with {method} optimizer")
 
@@ -77,7 +78,7 @@ def fit_pfact(
 
         result = optimize.minimize(
             fun=cost_function, x0=init_array,
-            args=(dexp, time_points, assignments, harmonic_term, kint, weights),
+            args=(dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude),
             method=method, bounds=bounds,
             options=options
         )

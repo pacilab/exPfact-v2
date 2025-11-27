@@ -7,7 +7,7 @@ predicts deuterium uptake values based on a given set of protection factors.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
-    QPushButton, QSpinBox, QDoubleSpinBox
+    QPushButton, QSpinBox, QDoubleSpinBox, QRadioButton
 )
 
 class Pfact2DpredTab(QWidget):
@@ -72,6 +72,16 @@ class Pfact2DpredTab(QWidget):
         self.pfact2dpred_out_edit = QLineEdit("dpred_out")
         form_layout.addRow("Output File Prefix (--out):", self.pfact2dpred_out_edit)
 
+        # N-terminal exclusion radio buttons
+        self.pfact2dpred_n_term_exclude_1_radio = QRadioButton("Exclude 1st amino acid (standard)")
+        self.pfact2dpred_n_term_exclude_2_radio = QRadioButton("Exclude 1st and 2nd amino acids")
+        self.pfact2dpred_n_term_exclude_1_radio.setChecked(True)  # Default to 1
+
+        n_term_layout = QVBoxLayout()
+        n_term_layout.addWidget(self.pfact2dpred_n_term_exclude_1_radio)
+        n_term_layout.addWidget(self.pfact2dpred_n_term_exclude_2_radio)
+        form_layout.addRow("N-terminal Exclusion (--n-term-exclude):", n_term_layout)
+
         main_layout.addLayout(form_layout)
 
         run_button = QPushButton("Predict D-uptake")
@@ -82,6 +92,9 @@ class Pfact2DpredTab(QWidget):
 
     def _run_pfact2dpred(self):
         """Gathers settings and tells the main window to run the script."""
+        # Determine n_term_exclude value from radio buttons
+        n_term_exclude = 1 if self.pfact2dpred_n_term_exclude_1_radio.isChecked() else 2
+
         args = [
             "--pfact", self.pfact2dpred_pfact_edit.text(),
             "--ass", self.pfact2dpred_ass_edit.text(),
@@ -91,6 +104,7 @@ class Pfact2DpredTab(QWidget):
             "--temp", str(self.pfact2dpred_temp_spin.value()),
             "--pH", str(self.pfact2dpred_ph_spin.value()),
             "--nrep", str(self.pfact2dpred_nrep_spin.value()),
-            "--eps", str(self.pfact2dpred_eps_spin.value())
+            "--eps", str(self.pfact2dpred_eps_spin.value()),
+            "--n-term-exclude", str(n_term_exclude)
         ]
         self.main_window._run_script("pfact2dpred.py", args)

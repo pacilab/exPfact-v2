@@ -102,6 +102,17 @@ class ExpfactTab(QWidget):
         form.addRow("Replicates (--rep):", self.expfact_rep_spin)
         form.addRow("Number of Cores (--ncores):", self.expfact_ncores_spin)
         form.addRow("Output File Prefix (--out):", self.expfact_out_edit)
+
+        # N-terminal exclusion radio buttons
+        self.n_term_exclude_1_radio = QRadioButton("Exclude 1st amino acid (standard)")
+        self.n_term_exclude_2_radio = QRadioButton("Exclude 1st and 2nd amino acids")
+        self.n_term_exclude_1_radio.setChecked(True)  # Default to 1
+
+        n_term_layout = QVBoxLayout()
+        n_term_layout.addWidget(self.n_term_exclude_1_radio)
+        n_term_layout.addWidget(self.n_term_exclude_2_radio)
+        form.addRow("N-terminal Exclusion (--n-term-exclude):", n_term_layout)
+
         return group
 
     def _create_init_group(self):
@@ -310,6 +321,9 @@ class ExpfactTab(QWidget):
             QMessageBox.warning(self, "Input Error", "Dexp, Assignments, Sequence, and Output Prefix are required.")
             return
 
+        # Determine n_term_exclude value from radio buttons
+        n_term_exclude = 1 if self.n_term_exclude_1_radio.isChecked() else 2
+
         args = [
             "--dexp", self.expfact_dexp_edit.text(),
             "--ass", self.expfact_ass_edit.text(),
@@ -319,7 +333,8 @@ class ExpfactTab(QWidget):
             "--harm", f"{self.expfact_penalty_spin.value():.10e}",
             "--rep", str(self.expfact_rep_spin.value()),
             "--ncores", str(self.expfact_ncores_spin.value()),
-            "--out", self.expfact_out_edit.text()
+            "--out", self.expfact_out_edit.text(),
+            "--n-term-exclude", str(n_term_exclude)
         ]
 
         if self.expfact_rand_cb.isChecked():
