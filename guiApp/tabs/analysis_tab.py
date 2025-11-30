@@ -14,12 +14,63 @@ from matplotlib.ticker import MaxNLocator
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
     QPushButton, QComboBox, QGroupBox, QListWidget, QLabel, QMessageBox, QCheckBox,
-    QTabWidget, QRadioButton, QStackedWidget, QGridLayout, QTextEdit
+    QTabWidget, QRadioButton, QStackedWidget, QGridLayout, QTextEdit, QDialog
 )
-from PyQt6.QtCore import Qt
+from PyQt6.QtCore import Qt, QSize
 
 from widgets.mpl_canvas import MplCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
+
+
+class DetachedPlotWindow(QDialog):
+    """
+    A separate window to display a matplotlib plot in a larger, detached view.
+    """
+    def __init__(self, plot_function, plot_args, plot_title, parent=None):
+        """
+        Initialize the detached plot window.
+
+        Parameters:
+        -----------
+        plot_function : callable
+            The function to call to generate the plot (e.g., self._plot_coverage_map)
+        plot_args : tuple
+            Arguments to pass to the plot function
+        plot_title : str
+            Title for the window and plot
+        parent : QWidget, optional
+            Parent widget
+        """
+        super().__init__(parent)
+        self.setWindowTitle(f"ExPfact - {plot_title}")
+        self.resize(1200, 800)  # Larger default size for better visualization
+
+        # Create layout
+        layout = QVBoxLayout(self)
+        layout.setContentsMargins(10, 10, 10, 10)
+
+        # Create matplotlib canvas
+        self.canvas = MplCanvas(width=12, height=8, dpi=100)
+
+        # Generate the plot
+        plot_function(self.canvas.axes, *plot_args)
+        self.canvas.fig.tight_layout()
+
+        # Create toolbar
+        toolbar = NavigationToolbar(self.canvas, self)
+
+        # Add widgets to layout
+        layout.addWidget(toolbar)
+        layout.addWidget(self.canvas)
+
+        # Add close button
+        close_button = QPushButton("Close Window")
+        close_button.clicked.connect(self.close)
+        button_layout = QHBoxLayout()
+        button_layout.addStretch()
+        button_layout.addWidget(close_button)
+        button_layout.addStretch()
+        layout.addLayout(button_layout)
 
 
 class AnalysisTab(QWidget):
@@ -30,6 +81,7 @@ class AnalysisTab(QWidget):
         super().__init__()
         self.main_window = main_window
         self.last_digestion_data = None
+        self.stats_hidden = True  # Track user preference for stats visibility (default: hidden)
         self._setup_ui()
         self.main_window.processFinishedWithJson.connect(self._handle_json_output)
 
@@ -409,10 +461,24 @@ class AnalysisTab(QWidget):
         self.analysis_plot_title_label = QLabel("Run analysis to see plots")
         self.analysis_plot_title_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         next_button = QPushButton("Next >")
+
+        # Add toggle button for statistics visibility
+        self.toggle_stats_button = QPushButton("Show Statistics ▼")
+        self.toggle_stats_button.setVisible(False)  # Hidden by default until stats are available
+        self.toggle_stats_button.clicked.connect(self._toggle_statistics_visibility)
+
+        # Add detach plot button
+        self.detach_plot_button = QPushButton("Detach Plot 🗗")
+        self.detach_plot_button.setToolTip("Open current plot in a separate window for better visualization")
+        self.detach_plot_button.setVisible(False)  # Hidden until plots are available
+        self.detach_plot_button.clicked.connect(self._detach_current_plot)
+
         prev_button.clicked.connect(lambda: self._cycle_analysis_plot(-1))
         next_button.clicked.connect(lambda: self._cycle_analysis_plot(1))
         nav_layout.addWidget(prev_button)
         nav_layout.addWidget(self.analysis_plot_title_label, 1)
+        nav_layout.addWidget(self.toggle_stats_button)
+        nav_layout.addWidget(self.detach_plot_button)
         nav_layout.addWidget(next_button)
         single_view_layout.addLayout(nav_layout)
         single_view_layout.addWidget(self.analysis_plot_stack, 1)
@@ -567,27 +633,127 @@ class AnalysisTab(QWidget):
                 f"Plot {index + 1} of {len(self.analysis_plot_titles)}: {self.analysis_plot_titles[index]}")
             # Update statistics text area visibility and content
             self._update_statistics_display(index)
+            # Show detach button when plots are available
+            self.detach_plot_button.setVisible(True)
+        else:
+            self.detach_plot_button.setVisible(False)
+
+    def _get_current_plot_context(self):
+        """
+        Extract the current plot context (function, arguments, and title).
+
+        Returns:
+        --------
+        tuple or None
+            A tuple of (plot_function, plot_args, plot_title) if successful,
+            or None if the context cannot be determined.
+        """
+        if not self.last_digestion_data or self.analysis_plot_stack.count() == 0:
+            return None
+
+        current_index = self.analysis_plot_stack.currentIndex()
+        if current_index >= len(self.analysis_plot_titles):
+            return None
+
+        plot_title = self.analysis_plot_titles[current_index]
+        file_keys = [k for k in self.last_digestion_data.keys()
+                     if k not in ["protein_sequence_length", "protein_sequence", "error"]]
+        seq_len = self.last_digestion_data["protein_sequence_length"]
+
+        # Helper function to get file keys based on plot mode
+        def get_file_keys_for_plot(title_prefix):
+            """Get file keys based on whether plots are together or separate."""
+            if self.digestion_plot_together_checkbox.isChecked() or len(file_keys) == 1:
+                return file_keys
+            else:
+                filename = plot_title.replace(title_prefix, "")
+                return [k for k in file_keys if os.path.basename(k) == filename]
+
+        # Determine which plot function and arguments to use based on the title
+        if "Coverage Map" in plot_title:
+            matching_keys = get_file_keys_for_plot("Coverage Map - ")
+            plot_args = (self.last_digestion_data, matching_keys, seq_len)
+            plot_function = self._plot_coverage_map
+
+        elif "Redundancy" in plot_title:
+            matching_keys = get_file_keys_for_plot("Redundancy Plot - ")
+            plot_args = (self.last_digestion_data, matching_keys, seq_len)
+            plot_function = self._plot_redundancy
+
+        elif "Peptide Length Distribution" in plot_title:
+            matching_keys = get_file_keys_for_plot("Peptide Length Distribution - ")
+            plot_args = (self.last_digestion_data, matching_keys)
+            plot_function = self._plot_length_distribution
+
+        elif "Cleavage Site Preferences" in plot_title:
+            matching_keys = get_file_keys_for_plot("Cleavage Site Preferences (P1 Position) - ")
+            plot_args = (self.last_digestion_data, matching_keys)
+            plot_function = self._plot_cleavage_preferences
+
+        else:
+            return None
+
+        return plot_function, plot_args, plot_title
+
+    def _detach_current_plot(self):
+        """Open the current plot in a separate detached window."""
+        plot_context = self._get_current_plot_context()
+
+        if plot_context is None:
+            QMessageBox.warning(self, "Error", "Could not determine plot type for detaching.")
+            return
+
+        plot_function, plot_args, plot_title = plot_context
+
+        # Create and show the detached window
+        detached_window = DetachedPlotWindow(plot_function, plot_args, plot_title, parent=self)
+        detached_window.exec()
+
+    def _toggle_statistics_visibility(self):
+        """Toggle the visibility of the statistics panel."""
+        # Toggle the preference state
+        self.stats_hidden = not self.stats_hidden
+
+        # Update visibility based on preference
+        self.analysis_stats_text.setVisible(not self.stats_hidden)
+        self.save_stats_button.setVisible(not self.stats_hidden)
+
+        # Update button text
+        if self.stats_hidden:
+            self.toggle_stats_button.setText("Show Statistics ▼")
+        else:
+            self.toggle_stats_button.setText("Hide Statistics ▲")
 
     def _update_statistics_display(self, plot_index):
         """Update statistics text area based on current plot."""
         if not self.last_digestion_data or plot_index >= len(self.analysis_plot_titles):
             self.analysis_stats_text.setVisible(False)
             self.save_stats_button.setVisible(False)
+            self.toggle_stats_button.setVisible(False)
             return
 
         title = self.analysis_plot_titles[plot_index]
+        stats_available = False
 
-        # Check if this is a Coverage Map or Redundancy plot
+        # Generate statistics based on plot type
         if "Coverage Map" in title:
             stats_html = self._generate_coverage_statistics()
             self.analysis_stats_text.setHtml(stats_html)
-            self.analysis_stats_text.setVisible(True)
-            self.save_stats_button.setVisible(True)
+            stats_available = True
         elif "Redundancy" in title:
             stats_html = self._generate_redundancy_statistics()
             self.analysis_stats_text.setHtml(stats_html)
-            self.analysis_stats_text.setVisible(True)
-            self.save_stats_button.setVisible(True)
+            stats_available = True
+
+        # Update visibility based on whether stats are available
+        self.toggle_stats_button.setVisible(stats_available)
+        if stats_available:
+            # Respect user's preference for visibility
+            is_visible = not self.stats_hidden
+            self.analysis_stats_text.setVisible(is_visible)
+            self.save_stats_button.setVisible(is_visible)
+            # Update button text based on current state
+            self.toggle_stats_button.setText("Hide Statistics ▲" if is_visible else "Show Statistics ▼")
         else:
             self.analysis_stats_text.setVisible(False)
             self.save_stats_button.setVisible(False)
