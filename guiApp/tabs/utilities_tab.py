@@ -10,7 +10,7 @@ import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QDoubleSpinBox, QComboBox,
-    QMessageBox, QGroupBox, QRadioButton, QTabWidget, QButtonGroup
+    QMessageBox, QGroupBox, QRadioButton, QTabWidget, QButtonGroup, QCheckBox
 )
 
 class UtilitiesTab(QWidget):
@@ -32,6 +32,7 @@ class UtilitiesTab(QWidget):
         util_tab_widget.addTab(self._create_desc_stats_tab(), "Descriptive Statistics")
         util_tab_widget.addTab(self._create_clustering_tab(), "Clustering")
         util_tab_widget.addTab(self._create_generate_tab(), "Generate Dataset")
+        util_tab_widget.addTab(self._create_hxms_conversion_tab(), "HXMS Conversion")
 
         main_layout.addWidget(util_tab_widget)
 
@@ -401,3 +402,234 @@ class UtilitiesTab(QWidget):
                 args.extend(["--fixed_lnp", str(self.gen_fixed_lnp_input.value())])
 
         self.main_window._run_script("generate_dataset.py", args)
+
+    def _create_hxms_conversion_tab(self):
+        """Create the HXMS conversion sub-tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        # Conversion direction selector
+        direction_label = QLabel("Conversion Direction:")
+        direction_label.setStyleSheet("font-weight: bold;")
+        layout.addWidget(direction_label)
+
+        direction_layout = QHBoxLayout()
+        self.hxms_direction_group = QButtonGroup(self)
+        self.hxms_expfact_to_hxms_radio = QRadioButton("ExPfact to HXMS")
+        self.hxms_hxms_to_expfact_radio = QRadioButton("HXMS to ExPfact")
+        self.hxms_hxms_to_expfact_radio.setChecked(True)  # Default
+        self.hxms_direction_group.addButton(self.hxms_expfact_to_hxms_radio)
+        self.hxms_direction_group.addButton(self.hxms_hxms_to_expfact_radio)
+        direction_layout.addWidget(self.hxms_expfact_to_hxms_radio)
+        direction_layout.addWidget(self.hxms_hxms_to_expfact_radio)
+        direction_layout.addStretch()
+        layout.addLayout(direction_layout)
+
+        # --- ExPfact to HXMS Section ---
+        self.expfact_to_hxms_widget = QWidget()
+        expfact_to_hxms_layout = QVBoxLayout(self.expfact_to_hxms_widget)
+        expfact_to_hxms_layout.setContentsMargins(0, 10, 0, 0)
+
+        expfact_form = QFormLayout()
+
+        # Required inputs
+        self.hxms_ass_edit = QLineEdit()
+        hb_ass = QHBoxLayout()
+        hb_ass.addWidget(self.hxms_ass_edit)
+        hb_ass.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.hxms_ass_edit, "Assignments File (.ass)")))
+        expfact_form.addRow("Assignments File (.ass):", hb_ass)
+
+        self.hxms_dexp_edit = QLineEdit()
+        hb_dexp = QHBoxLayout()
+        hb_dexp.addWidget(self.hxms_dexp_edit)
+        hb_dexp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.hxms_dexp_edit, "Dexp File (.dexp)")))
+        expfact_form.addRow("Dexp File (.dexp):", hb_dexp)
+
+        self.hxms_seq_edit = QLineEdit()
+        hb_seq = QHBoxLayout()
+        hb_seq.addWidget(self.hxms_seq_edit)
+        hb_seq.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.hxms_seq_edit, "Sequence File (.seq)")))
+        expfact_form.addRow("Sequence File (.seq):", hb_seq)
+
+        self.hxms_meta_edit = QLineEdit()
+        hb_meta = QHBoxLayout()
+        hb_meta.addWidget(self.hxms_meta_edit)
+        hb_meta.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.hxms_meta_edit, "Metadata File")))
+        expfact_form.addRow("Metadata File:", hb_meta)
+
+        # Optional envelope file
+        self.hxms_envelope_checkbox = QCheckBox("Include Envelope File")
+        expfact_form.addRow(self.hxms_envelope_checkbox)
+
+        self.hxms_envelope_edit = QLineEdit()
+        self.hxms_envelope_edit.setEnabled(False)
+        hb_envelope = QHBoxLayout()
+        hb_envelope.addWidget(self.hxms_envelope_edit)
+        self.hxms_envelope_browse_btn = QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.hxms_envelope_edit, "Envelope File (.envelope)"))
+        self.hxms_envelope_browse_btn.setEnabled(False)
+        hb_envelope.addWidget(self.hxms_envelope_browse_btn)
+        expfact_form.addRow("Envelope File:", hb_envelope)
+
+        self.hxms_envelope_checkbox.toggled.connect(self._toggle_envelope_input)
+
+        # Options
+        self.hxms_inf_token_edit = QLineEdit("inf")
+        expfact_form.addRow("Inf Token:", self.hxms_inf_token_edit)
+
+        self.hxms_time_format_combo = QComboBox()
+        self.hxms_time_format_combo.addItems(["sci", "fixed"])
+        expfact_form.addRow("Time Format:", self.hxms_time_format_combo)
+
+        # Output
+        self.hxms_output_edit = QLineEdit()
+        self.hxms_output_edit.setPlaceholderText("Leave blank to auto-generate from .ass basename")
+        hb_output = QHBoxLayout()
+        hb_output.addWidget(self.hxms_output_edit)
+        hb_output.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_save_file(self.hxms_output_edit, "Output HXMS File", "HXMS Files (*.hxms);;All Files (*)")))
+        expfact_form.addRow("Output File (.hxms):", hb_output)
+
+        expfact_to_hxms_layout.addLayout(expfact_form)
+        layout.addWidget(self.expfact_to_hxms_widget)
+
+        # --- HXMS to ExPfact Section ---
+        self.hxms_to_expfact_widget = QWidget()
+        hxms_to_expfact_layout = QVBoxLayout(self.hxms_to_expfact_widget)
+        hxms_to_expfact_layout.setContentsMargins(0, 10, 0, 0)
+
+        hxms_form = QFormLayout()
+
+        # Input HXMS file
+        self.expfact_hxms_edit = QLineEdit()
+        hb_hxms = QHBoxLayout()
+        hb_hxms.addWidget(self.expfact_hxms_edit)
+        hb_hxms.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.expfact_hxms_edit, "HXMS File (.hxms)")))
+        hxms_form.addRow("HXMS File (.hxms):", hb_hxms)
+
+        # Output prefix
+        self.expfact_output_prefix_edit = QLineEdit()
+        self.expfact_output_prefix_edit.setPlaceholderText("Leave blank to use HXMS filename")
+        hxms_form.addRow("Output Prefix:", self.expfact_output_prefix_edit)
+
+        # Coverage threshold
+        self.expfact_coverage_spin = QDoubleSpinBox()
+        self.expfact_coverage_spin.setRange(0.00, 1.00)
+        self.expfact_coverage_spin.setSingleStep(0.05)
+        self.expfact_coverage_spin.setDecimals(2)
+        self.expfact_coverage_spin.setValue(0.00)
+        self.expfact_coverage_spin.setToolTip("Minimum fraction of peptide columns present to keep a time row (0.00 = no filtering)")
+        hxms_form.addRow("Coverage Threshold:", self.expfact_coverage_spin)
+
+        hxms_to_expfact_layout.addLayout(hxms_form)
+        layout.addWidget(self.hxms_to_expfact_widget)
+
+        # Connect direction toggle
+        self.hxms_expfact_to_hxms_radio.toggled.connect(self._toggle_hxms_direction)
+        self._toggle_hxms_direction(False)  # Initial state (HXMS to ExPfact)
+
+        # Convert button
+        convert_button = QPushButton("Convert")
+        convert_button.setObjectName("run_button_hxms_conversion")
+        convert_button.clicked.connect(self._run_hxms_conversion)
+        layout.addWidget(convert_button)
+
+        layout.addStretch()
+        return tab
+
+    def _toggle_envelope_input(self, checked):
+        """Enable/disable envelope file input."""
+        self.hxms_envelope_edit.setEnabled(checked)
+        self.hxms_envelope_browse_btn.setEnabled(checked)
+
+    def _toggle_hxms_direction(self, expfact_to_hxms_selected):
+        """Toggle between ExPfact→HXMS and HXMS→ExPfact sections."""
+        self.expfact_to_hxms_widget.setVisible(expfact_to_hxms_selected)
+        self.hxms_to_expfact_widget.setVisible(not expfact_to_hxms_selected)
+
+    def _run_hxms_conversion(self):
+        """Execute the appropriate HXMS conversion script based on direction."""
+        if self.hxms_expfact_to_hxms_radio.isChecked():
+            self._run_expfact_to_hxms()
+        else:
+            self._run_hxms_to_expfact()
+
+    def _run_expfact_to_hxms(self):
+        """Execute ExPfact_to_HXMS.py script."""
+        # Validate required inputs
+        ass_file = self.hxms_ass_edit.text()
+        dexp_file = self.hxms_dexp_edit.text()
+        seq_file = self.hxms_seq_edit.text()
+        meta_file = self.hxms_meta_edit.text()
+
+        if not ass_file or not dexp_file or not seq_file or not meta_file:
+            QMessageBox.warning(self, "Missing Required Files",
+                              "Please provide all required files:\n- Assignments (.ass)\n- Dexp (.dexp)\n- Sequence (.seq)\n- Metadata")
+            return
+
+        if not os.path.exists(ass_file):
+            QMessageBox.warning(self, "File Not Found", f"Assignments file not found:\n{ass_file}")
+            return
+        if not os.path.exists(dexp_file):
+            QMessageBox.warning(self, "File Not Found", f"Dexp file not found:\n{dexp_file}")
+            return
+        if not os.path.exists(seq_file):
+            QMessageBox.warning(self, "File Not Found", f"Sequence file not found:\n{seq_file}")
+            return
+        if not os.path.exists(meta_file):
+            QMessageBox.warning(self, "File Not Found", f"Metadata file not found:\n{meta_file}")
+            return
+
+        # Build arguments
+        args = [
+            "--ass", ass_file,
+            "--dexp", dexp_file,
+            "--seq", seq_file,
+            "--meta", meta_file
+        ]
+
+        # Optional envelope
+        if self.hxms_envelope_checkbox.isChecked() and self.hxms_envelope_edit.text():
+            envelope_file = self.hxms_envelope_edit.text()
+            if os.path.exists(envelope_file):
+                args.extend(["--envelope", envelope_file])
+
+        # Options
+        args.extend(["--inf-token", self.hxms_inf_token_edit.text()])
+        args.extend(["--time-format", self.hxms_time_format_combo.currentText()])
+
+        # Output file
+        if self.hxms_output_edit.text():
+            args.extend(["-o", self.hxms_output_edit.text()])
+
+        self.main_window._run_script("ExPfact_to_HXMS.py", args)
+
+    def _run_hxms_to_expfact(self):
+        """Execute HXMS_to_ExPfact.py script."""
+        # Validate required input
+        hxms_file = self.expfact_hxms_edit.text()
+
+        if not hxms_file:
+            QMessageBox.warning(self, "Missing Required File",
+                              "Please provide the HXMS file (.hxms)")
+            return
+
+        if not os.path.exists(hxms_file):
+            QMessageBox.warning(self, "File Not Found", f"HXMS file not found:\n{hxms_file}")
+            return
+
+        # Build arguments
+        args = [hxms_file]
+
+        # Output prefix
+        output_prefix = self.expfact_output_prefix_edit.text()
+        if output_prefix:
+            args.append(output_prefix)
+        else:
+            # Use HXMS filename without extension as prefix
+            import os
+            basename = os.path.splitext(os.path.basename(hxms_file))[0]
+            args.append(basename)
+
+        # Coverage threshold
+        args.extend(["--coverage-threshold", str(self.expfact_coverage_spin.value())])
+
+        self.main_window._run_script("HXMS_to_ExPfact.py", args)

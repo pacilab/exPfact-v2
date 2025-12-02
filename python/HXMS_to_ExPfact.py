@@ -1,0 +1,274 @@
+import os
+import argparse
+import collections
+import numpy as np
+import pandas as pd
+import math
+
+class HxmsData:
+    def __init__(self):
+        self.metadata = {
+            'protein_sequence': "",
+            'protein_name': "",
+            'protein_state': "",
+            'temperature': "",
+            'ph': "",
+            'saturation': "",
+            'file_type': "",
+            'has_envelope': False,
+        }
+        # protein -> state -> peptide_id (start~end~PTM~replicate) -> list of timepoints
+        self.peptides = collections.defaultdict(
+            lambda: collections.defaultdict(
+                lambda: collections.defaultdict(list)
+            )
+        )
+        self.proteins = []
+        self.states = collections.defaultdict(list)
+
+def read_hxms_file(hxms_file_path: str) -> HxmsData:
+    hxms_data = HxmsData()
+    current_protein = ""
+    current_state = ""
+    ptm_map = {}
+
+    # ---- First pass: METADATA and PTM
+    with open(hxms_file_path, 'r') as f:
+        for line in f:
+            line = line.strip()
+            if not line:
+                continue
+            if line.startswith("METADATA"):
+                parts = line.split(None, 2)
+                if len(parts) == 3:
+                    key = parts[1].lower()
+                    value = parts[2].strip()
+                    if key == 'temperature(k)':
+                        hxms_data.metadata['temperature'] = value
+                    elif key == 'ph(read)':
+                        hxms_data.metadata['ph'] = value
+                    elif key == 'd2o_saturation':
+                        hxms_data.metadata['saturation'] = value
+                    elif key == 'protein_name':
+                        hxms_data.metadata['protein_name'] = value
+                        current_protein = value
+                        if current_protein not in hxms_data.proteins:
+                            hxms_data.proteins.append(current_protein)
+                    elif key == 'protein_state':
+                        hxms_data.metadata['protein_state'] = value
+                        current_state = value
+                        if current_protein and current_state not in hxms_data.states[current_protein]:
+                            hxms_data.states[current_protein].append(current_state)
+                    elif key == 'protein_sequence':
+                        hxms_data.metadata['protein_sequence'] = value
+                    else:
+                        hxms_data.metadata[key] = value
+
+            elif line.startswith("PTM"):
+                parts = line.split(None, 2)
+                if len(parts) == 3:
+                    ptm_id = parts[1]
+                    ptm_content = parts[2]
+                    ptm_map[ptm_id] = ptm_content
+
+    # ---- Find header
+    header_idx = None
+    with open(hxms_file_path, 'r') as f:
+        for i, line in enumerate(f):
+            if line.strip().startswith("TITLE_TP"):
+                header_idx = i
+                break
+    if header_idx is None:
+        print("Error: 'TITLE_TP' line not found in HXMS file.")
+        return hxms_data
+
+    df = pd.read_csv(
+        hxms_file_path,
+        sep=r"\s+",
+        header=header_idx,
+        engine="python"
+    )
+
+    hxms_data.metadata['has_envelope'] = ('ENVELOPE' in df.columns)
+    if 'ENVELOPE' not in df.columns:
+        df['ENVELOPE'] = np.nan
+
+    required_cols = ['MOD', 'START', 'END', 'REP', 'PTM_ID', 'TIME(Sec)', 'UPTAKE', 'ENVELOPE']
+    miss = [c for c in required_cols if c not in df.columns]
+    if miss:
+        raise ValueError(f"Missing expected columns in HXMS table: {miss}")
+
+    protein_name = hxms_data.metadata.get('protein_name', '')
+    protein_state = hxms_data.metadata.get('protein_state', '')
+
+    # ---- Populate peptide/timepoint data
+    for _, row in df.iterrows():
+        try:
+            mod = str(row['MOD'])
+            start = int(row['START'])
+            end = int(row['END'])
+            replicate = int(row['REP'])
+            ptm_id_str = str(row['PTM_ID'])
+
+            time_sec = float(row['TIME(Sec)'])
+            # inf -> 9999999; NaN time rows skipped
+            if math.isinf(time_sec):
+                time_sec = 9999999.0
+            if np.isnan(time_sec):
+                continue
+
+            uptake = float(row['UPTAKE']) if not pd.isna(row['UPTAKE']) else np.nan
+            env_val = row['ENVELOPE']
+            envelope = "" if (pd.isna(env_val) or str(env_val).lower() == "nan") else str(env_val)
+        except (ValueError, TypeError):
+            continue
+
+        ptm_content = ptm_map.get(ptm_id_str, "N/A")
+        if str(ptm_content).lower() == "nan":
+            ptm_content = "N/A"
+
+        peptide_id = f"{start}~{end}~{ptm_content}~{replicate}"
+
+        if protein_name and protein_state:
+            hxms_data.peptides[protein_name][protein_state][peptide_id].append({
+                'time': time_sec,
+                'uptake': uptake,
+                'envelope': envelope,
+                'start': start,
+                'end': end,
+                'mod': mod,
+                'replicate': replicate,
+                'ptm_content': ptm_content
+            })
+
+    if protein_name and protein_name not in hxms_data.proteins:
+        hxms_data.proteins.append(protein_name)
+    if protein_name and protein_state and protein_state not in hxms_data.states[protein_name]:
+        hxms_data.states[protein_name].append(protein_state)
+
+    total_peps = len(hxms_data.peptides[protein_name][protein_state]) if protein_name and protein_state else 0
+    print(f"Total unique peptides collected: {total_peps}")
+    return hxms_data
+
+def write_seq_file(hxms_data: HxmsData, output_prefix: str):
+    """Keep .seq as before: ONLY the full protein sequence."""
+    seq_file_path = f"{output_prefix}.seq"
+    with open(seq_file_path, 'w') as f:
+        f.write(hxms_data.metadata['protein_sequence'])
+    print(f"Generated {seq_file_path}")
+
+def write_meta_data_file(hxms_data: HxmsData, output_prefix: str):
+    meta_file_path = f"{output_prefix}_meta.txt"
+    with open(meta_file_path, 'w') as f:
+        f.write(f"PROTEIN_NAME: {hxms_data.metadata['protein_name']}\n")
+        f.write(f"PROTEIN_STATE: {hxms_data.metadata['protein_state']}\n")
+        f.write(f"TEMPERATURE(K): {hxms_data.metadata['temperature']}\n")
+        f.write(f"pH(READ): {hxms_data.metadata['ph']}\n")
+        f.write(f"D2O_SATURATION: {hxms_data.metadata['saturation']}\n")
+    print(f"Generated {meta_file_path}")
+
+def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_threshold: float = 0.80):
+    ass_file_path = f"{output_prefix}.ass"
+    dexp_file_path = f"{output_prefix}.dexp"
+    envelope_file_path = f"{output_prefix}.envelope"
+
+    protein = hxms_data.proteins[0] if hxms_data.proteins else ""
+    state = hxms_data.states[protein][0] if protein and hxms_data.states[protein] else ""
+    if not protein or not state:
+        print("Error: No protein or state found in HXMS data to process peptides.")
+        return
+
+    protein_seq = hxms_data.metadata.get('protein_sequence', "") or ""
+
+    # ---- Build peptide index, collect times
+    peptide_id_to_index = {}
+    unique_peptides_info = []  # (index, start, end, seq)
+    peptide_index_counter = 0
+    all_times = set()
+
+    for peptide_id, timepoints in hxms_data.peptides[protein][state].items():
+        if peptide_id not in peptide_id_to_index:
+            peptide_index_counter += 1
+            peptide_id_to_index[peptide_id] = peptide_index_counter
+            s_str, e_str, *_ = peptide_id.split('~')
+            s, e = int(s_str), int(e_str)
+            pep_seq = protein_seq[s-1:e] if (protein_seq and 1 <= s <= e <= len(protein_seq)) else ""
+            unique_peptides_info.append((peptide_index_counter, s, e, pep_seq))
+        for tp in timepoints:
+            all_times.add(tp['time'])  # already inf->9999999, NaN times skipped
+
+    sorted_times = sorted(all_times)
+
+    # ---- Fill matrices (rows: time, cols: peptide columns in peptide_id_to_index order)
+    nT, nP = len(sorted_times), len(unique_peptides_info)
+    uptake_matrix = np.full((nT, nP), np.nan)
+    envelope_matrix = [[None for _ in range(nP)] for _ in range(nT)]
+
+    time_to_row = {t: i for i, t in enumerate(sorted_times)}
+
+    for peptide_id, timepoints in hxms_data.peptides[protein][state].items():
+        j = peptide_id_to_index[peptide_id] - 1
+        for tp in timepoints:
+            i = time_to_row.get(tp['time'])
+            uptake_matrix[i, j] = tp['uptake']
+            env = tp.get('envelope', "")
+            envelope_matrix[i][j] = env if env else None
+
+    # ---- Keep time rows with enough coverage (>= coverage_threshold)
+    # coverage per row = fraction of non-NaN in that row
+    row_non_nan_frac = 1.0 - np.isnan(uptake_matrix).mean(axis=1)
+    valid_row_mask = row_non_nan_frac >= coverage_threshold
+
+    kept_times = [t for t, keep in zip(sorted_times, valid_row_mask) if keep]
+    kept_uptake = uptake_matrix[valid_row_mask, :]
+    kept_envelope = [row for row, keep in zip(envelope_matrix, valid_row_mask) if keep]
+
+    if kept_uptake.size == 0:
+        print(f"Warning: after applying coverage threshold ({coverage_threshold*100:.0f}%), no timepoints remain for .dexp")
+        kept_times, kept_envelope = [], []
+
+    # ---- Write .ass  ==> index start end sequence
+    with open(ass_file_path, 'w') as f:
+        for index, start, end, seq in sorted(unique_peptides_info):
+            f.write(f"{index} {start} {end} {seq}\n")
+    print(f"Generated {ass_file_path}")
+
+    # ---- Write .dexp
+    with open(dexp_file_path, 'w') as f:
+        for i, t in enumerate(kept_times):
+            values = " ".join(f"{v:.2f}" for v in kept_uptake[i, :])
+            f.write(f"{t:.6f} {values}\n")
+    print(f"Generated {dexp_file_path}")
+
+    # ---- Write .envelope (if present originally) with same rows/cols as .dexp
+    if hxms_data.metadata.get('has_envelope', False):
+        any_env = any(any(c is not None and str(c) != "" for c in row) for row in kept_envelope)
+        if any_env and kept_times:
+            with open(envelope_file_path, 'w') as f:
+                for i, t in enumerate(kept_times):
+                    row_vals = [c if (c is not None) else "" for c in kept_envelope[i]]
+                    # Use tabs to avoid commas in envelope strings breaking parsing
+                    f.write(f"{t:.6f}\t" + "\t".join(row_vals) + "\n")
+            print(f"Generated {envelope_file_path}")
+        else:
+            print("No envelope data to write (none present or dropped by coverage filter).")
+
+def main():
+    parser = argparse.ArgumentParser(description="Convert HXMS file to ExPfact input files.")
+    parser.add_argument("hxms_file", type=str, help="Path to the input HXMS file.")
+    parser.add_argument("output_prefix", type=str, help="Prefix for output files.")
+    parser.add_argument("--coverage-threshold", type=float, default=0.00,
+                        help="Minimum fraction of peptide columns present to keep a time row (default: 0.00) no filtering.")
+    args = parser.parse_args()
+
+    if not os.path.exists(args.hxms_file):
+        print(f"Error: HXMS file not found at {args.hxms_file}")
+        return
+
+    hxms_data = read_hxms_file(args.hxms_file)
+    write_seq_file(hxms_data, args.output_prefix)          # .seq: full protein sequence only
+    write_meta_data_file(hxms_data, args.output_prefix)
+    write_ass_and_dexp_files(hxms_data, args.output_prefix, coverage_threshold=args.coverage_threshold)
+
+if __name__ == "__main__":
+    main()
