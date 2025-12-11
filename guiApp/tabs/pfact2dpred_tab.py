@@ -7,7 +7,7 @@ predicts deuterium uptake values based on a given set of protection factors.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
-    QPushButton, QSpinBox, QDoubleSpinBox, QRadioButton
+    QPushButton, QSpinBox, QDoubleSpinBox, QRadioButton, QCheckBox
 )
 
 class Pfact2DpredTab(QWidget):
@@ -82,6 +82,11 @@ class Pfact2DpredTab(QWidget):
         n_term_layout.addWidget(self.pfact2dpred_n_term_exclude_2_radio)
         form_layout.addRow("N-terminal Exclusion (--n-term-exclude):", n_term_layout)
 
+        # Absolute mode checkbox
+        self.pfact2dpred_absolute_checkbox = QCheckBox("Output absolute deuterium counts (default: normalized 0-1)")
+        self.pfact2dpred_absolute_checkbox.setChecked(False)  # Default to normalized mode
+        form_layout.addRow("Output Mode (--absolute):", self.pfact2dpred_absolute_checkbox)
+
         main_layout.addLayout(form_layout)
 
         run_button = QPushButton("Predict D-uptake")
@@ -107,4 +112,9 @@ class Pfact2DpredTab(QWidget):
             "--eps", str(self.pfact2dpred_eps_spin.value()),
             "--n-term-exclude", str(n_term_exclude)
         ]
+
+        # Add --absolute flag if checkbox is checked
+        if self.pfact2dpred_absolute_checkbox.isChecked():
+            args.append("--absolute")
+
         self.main_window._run_script("pfact2dpred.py", args)
