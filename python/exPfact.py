@@ -32,7 +32,7 @@ def build_assignment_matrix(assignments_list, num_residues, n_term_exclude=1):
 
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
-        seq, res1, resn, use_torch, torch_opts, method='trust-constr', n_term_exclude=1):
+        seq, res1, resn, use_torch, torch_opts, method='trust-constr', n_term_exclude=1, seed=None):
     log.info(f"Running ExPfact, output name: {output_file}")
     if use_torch:
         log.info(f"Using PyTorch backend on device: {torch_opts.get('device', 'cpu')}")
@@ -45,7 +45,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     num_residues = len(kint)
     if not pfact:
         if random_steps:
-            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=None)
+            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=seed)
             init_array = rand_output[min(rand_output.keys())]
         else:
             init_array = [1 if i not in prolines or i == 0 or i + 1 in pfactor_filter else -1 for i in range(num_residues)]
@@ -144,7 +144,7 @@ def main(argv):
             out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
             config.get("temperature"), config.get("sequence"), config.get("res1"),
             config.get("resn"), config.get("use_torch"), config.get("torch_opts"),
-            config.get("method", "trust-constr"), config.get("n_term_exclude", 1),
+            config.get("method", "trust-constr"), config.get("n_term_exclude", 1), i,
         ))
 
     tic = time.time()
