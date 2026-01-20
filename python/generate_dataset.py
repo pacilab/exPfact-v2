@@ -158,15 +158,21 @@ def main():
 
     if args.peptide_length:
         pep_df = generate_overlapping_peptides(sequence, args.peptide_length)
+        # Ensure Start and End are integers in the .ass file
+        pep_df['Start'] = pep_df['Start'].astype(int)
+        pep_df['End'] = pep_df['End'].astype(int)
         pep_df.to_csv(os.path.join(out_dir, f'overlapping_peptides_len_{args.peptide_length}.ass'), index=True, header=False, sep=' ')
     else:
         pep_df = generate_random_peptides(
-            sequence, 
-            args.num_pep, 
-            args.min_len, 
-            args.max_len, 
+            sequence,
+            args.num_pep,
+            args.min_len,
+            args.max_len,
             args.seed
         )
+        # Ensure Start and End are integers in the .ass file
+        pep_df['Start'] = pep_df['Start'].astype(int)
+        pep_df['End'] = pep_df['End'].astype(int)
         pep_df.to_csv(os.path.join(out_dir, 'random_peptides.ass'), index=True, header=False, sep=' ')
         
     print("Dataset generation complete.")

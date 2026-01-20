@@ -19,6 +19,7 @@ import argparse
 import time
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 import MDAnalysis
 from MDAnalysis.analysis.distances import distance_array
 from Bio.SeqUtils import IUPACData
@@ -132,12 +133,13 @@ def main():
     else:
         print(f"Elapsed time: {end - start:.2f} s")
         if not args.no_plot:
-            plt.figure()
-            plt.title(f"Protection Factors from {os.path.basename(args.dcd)}", fontsize=15)
-            plt.errorbar(residues, p_avg, p_std, fmt='o-', color='black', capsize=2)
-            plt.xlabel("Residue Index", fontsize=15)
-            plt.ylabel("<ln(P)>", fontsize=15)
-            plt.ylim(-1, 21)
+            fig, ax = plt.subplots()
+            ax.set_title(f"Protection Factors from {os.path.basename(args.dcd)}", fontsize=15)
+            ax.errorbar(residues, p_avg, p_std, fmt='o-', color='black', capsize=2)
+            ax.set_xlabel("Residue Index", fontsize=15)
+            ax.set_ylabel("<ln(P)>", fontsize=15)
+            ax.set_ylim(-1, 21)
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
             plt.tight_layout()
             plt.savefig(f"{args.out}_avg.png", dpi=300)
             print(f"Plot saved to {args.out}_avg.png")

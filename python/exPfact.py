@@ -65,6 +65,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     score_no_harm = cost_function(pfit.x, dexp, time_points, assignments, 0.0, kint, weights, n_term_exclude)
     print(f"Final cost function (with harm): {score_harm}")
     print(f"Final cost function (no harm): {score_no_harm}")
+    return (seed, score_harm, score_no_harm)
 
 
 def main(argv):
@@ -153,7 +154,16 @@ def main(argv):
         torch.multiprocessing.set_start_method('spawn', force=True)
 
     with Pool(config["n_cores"], initializer=init_worker) as pool:
-        pool.starmap(run, args)
+        results = pool.starmap(run, args)
+
+    # Write all scores to a single CSV file
+    results_sorted = sorted(results, key=lambda x: x[0])  # Sort by replicate number
+    scores_file = f"{config['output']}_all_scores.csv"
+    with open(scores_file, "w") as f:
+        f.write("Replicate,Cost_with_harm,Cost_no_harm\n")
+        for rep, score_harm, score_no_harm in results_sorted:
+            f.write(f"{rep},{score_harm},{score_no_harm}\n")
+    log.info(f"All scores written to {scores_file}")
     log.info(f"ExPfact ends, total time: {time.time() - tic:.3f} s")
 
 if __name__ == "__main__":

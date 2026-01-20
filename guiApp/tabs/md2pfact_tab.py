@@ -12,6 +12,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QSpinBox, QDoubleSpinBox
 )
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
+from matplotlib.ticker import MaxNLocator
 
 from widgets.mpl_canvas import MplCanvas
 
@@ -127,6 +128,7 @@ class MD2PfactTab(QWidget):
             ax.set_ylabel("<ln(P)>", fontsize=12)
             ax.set_ylim(-1, 21)
             ax.grid(True, linestyle='--', alpha=0.7)
+            ax.xaxis.set_major_locator(MaxNLocator(integer=True))
             self.md_plot_canvas.fig.tight_layout()
             self.md_plot_canvas.draw()
 

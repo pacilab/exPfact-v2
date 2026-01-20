@@ -1,4 +1,5 @@
 import matplotlib.pyplot as plt
+from matplotlib.ticker import MaxNLocator
 import numpy as np
 import argparse
 import os
@@ -46,7 +47,9 @@ def plot_amino_acid_coverage(sequence, peptides, sequence_file, output_filename)
     ax.set_title(f'Amino Acid Coverage Map for {os.path.basename(sequence_file)}')
     ax.grid(True, linestyle='--', alpha=0.6)
     ax.set_xlim(0, len(sequence) + 1)
-    
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+
     # Save the figure to the specified file
     plt.savefig(output_filename, bbox_inches='tight', dpi=300)
     plt.close(fig) # Close the figure to free memory
@@ -68,17 +71,19 @@ def plot_peptide_coverage(sequence, peptides, sequence_file, output_filename):
     ax.set_xlabel('Amino Acid Position')
     ax.set_ylabel('Peptide Index')
     ax.set_title(f'Peptide Coverage Map for {os.path.basename(sequence_file)}')
-    
+
     # Set y-ticks to match the peptide IDs if they are not too dense
     if len(peptides) <= 50:
          ax.set_yticks([p['id'] for p in peptides])
-            
+
     ax.set_ylim(0, max(p['id'] for p in peptides) + 1)
     ax.set_xlim(0, len(sequence) + 1)
     ax.grid(True, axis='x', linestyle='--', alpha=0.6)
-    
+    ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+    ax.yaxis.set_major_locator(MaxNLocator(integer=True))
+
     # By default, matplotlib places y=1 at the bottom, so no inversion is needed.
-    
+
     # Save the figure to the specified file
     plt.savefig(output_filename, bbox_inches='tight', dpi=300)
     plt.close(fig) # Close the figure to free memory

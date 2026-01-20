@@ -85,7 +85,7 @@ class ExpfactTab(QWidget):
         self.expfact_penalty_spin.setSingleStep(1e-9)
         self.expfact_penalty_spin.setValue(0)
         self.expfact_rep_spin = QSpinBox()
-        self.expfact_rep_spin.setRange(1, 500)
+        self.expfact_rep_spin.setRange(1, 5000)
         self.expfact_rep_spin.setValue(1)
 
         max_cores = os.cpu_count() or 1

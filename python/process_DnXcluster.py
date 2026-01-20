@@ -124,10 +124,11 @@ def main():
 
         # Assignment file
         basename = os.path.splitext(os.path.basename(infile))[0]
-        ass_path = f"{basename}_{state}.ass"        
+        ass_path = f"{basename}_{state}.ass"
         with open(ass_path, 'w') as f:
             for i, (start, end) in enumerate(peptides):
-                f.write(f"{i+1} {start} {end} {sequences[i]}\n")
+                # Ensure start and end are written as integers
+                f.write(f"{i+1} {int(start)} {int(end)} {sequences[i]}\n")
 
         dexp = np.zeros((len(peptides)+1, len(times)))
         # Convert times from input unit to output unit
@@ -163,7 +164,7 @@ def main():
                 dexp[i][j] = dt
 
         dexp_out = f"{basename}_{state}.dexp"
-        np.savetxt(dexp_out, dexp.T[:-1] if norm_method == "2" else dexp.T, fmt="%5.5f")
+        np.savetxt(dexp_out, dexp.T, fmt="%5.5f")
 
         print(f"  ➤ Saved: {ass_path}, {dexp_out}")
 
