@@ -1,3 +1,9 @@
+# Add user R library path (for packages installed without root)
+user_lib <- file.path(Sys.getenv("HOME"), "R", "libs")
+if (dir.exists(user_lib)) {
+  .libPaths(c(user_lib, .libPaths()))
+}
+
 library(mclust)
 
 args <- commandArgs(trailingOnly = TRUE)
