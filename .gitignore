@@ -14,3 +14,4 @@ datasets/
 *.md
 !README.md
 *.o
+writing/
