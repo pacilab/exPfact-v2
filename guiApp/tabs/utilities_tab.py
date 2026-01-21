@@ -44,6 +44,21 @@ class UtilitiesTab(QWidget):
 
     # --- Sub-Tab Creation Methods ---
     def _create_dnyx_tab(self):
+        """Create the Process DynamX tab with nested sub-tabs."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        # Create nested tab widget for DynamX processing options
+        dynamx_tab_widget = QTabWidget(tab)
+        dynamx_tab_widget.addTab(self._create_cluster_to_expfact_tab(), "Cluster to ExPfact")
+        dynamx_tab_widget.addTab(self._create_state_to_expfact_tab(), "State to ExPfact")
+        dynamx_tab_widget.addTab(self._create_cluster_to_state_tab(), "Cluster to State")
+
+        layout.addWidget(dynamx_tab_widget)
+        return tab
+
+    def _create_cluster_to_expfact_tab(self):
+        """Create the Cluster to ExPfact conversion sub-tab."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
         form = QFormLayout()
@@ -366,6 +381,199 @@ class UtilitiesTab(QWidget):
 
         self.main_window._run_script("process_DnXcluster.py", args)
 
+    def _create_cluster_to_state_tab(self):
+        """Create the Cluster to State conversion sub-tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        form = QFormLayout()
+
+        # Input cluster file
+        self.cluster_to_state_input_edit = QLineEdit()
+        hb_input = QHBoxLayout()
+        hb_input.addWidget(self.cluster_to_state_input_edit)
+        hb_input.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.cluster_to_state_input_edit, "DynamX Cluster CSV File")))
+        form.addRow("Input Cluster File (.csv):", hb_input)
+
+        # Input time unit
+        input_time_layout = QHBoxLayout()
+        self.cluster_input_time_group = QButtonGroup(self)
+        self.cluster_input_time_sec = QRadioButton("sec")
+        self.cluster_input_time_min = QRadioButton("min")
+        self.cluster_input_time_hr = QRadioButton("hr")
+        self.cluster_input_time_group.addButton(self.cluster_input_time_sec)
+        self.cluster_input_time_group.addButton(self.cluster_input_time_min)
+        self.cluster_input_time_group.addButton(self.cluster_input_time_hr)
+        self.cluster_input_time_min.setChecked(True)  # Default
+        input_time_layout.addWidget(self.cluster_input_time_sec)
+        input_time_layout.addWidget(self.cluster_input_time_min)
+        input_time_layout.addWidget(self.cluster_input_time_hr)
+        input_time_layout.addStretch()
+        form.addRow("Input Time Unit (CSV):", input_time_layout)
+
+        # Output time unit
+        output_time_layout = QHBoxLayout()
+        self.cluster_output_time_group = QButtonGroup(self)
+        self.cluster_output_time_sec = QRadioButton("sec")
+        self.cluster_output_time_min = QRadioButton("min")
+        self.cluster_output_time_hr = QRadioButton("hr")
+        self.cluster_output_time_group.addButton(self.cluster_output_time_sec)
+        self.cluster_output_time_group.addButton(self.cluster_output_time_min)
+        self.cluster_output_time_group.addButton(self.cluster_output_time_hr)
+        self.cluster_output_time_min.setChecked(True)  # Default
+        output_time_layout.addWidget(self.cluster_output_time_sec)
+        output_time_layout.addWidget(self.cluster_output_time_min)
+        output_time_layout.addWidget(self.cluster_output_time_hr)
+        output_time_layout.addStretch()
+        form.addRow("Output Time Unit (state):", output_time_layout)
+
+        layout.addLayout(form)
+
+        run_button = QPushButton("Convert to State Format")
+        run_button.setObjectName("run_button_cluster_to_state")
+        run_button.clicked.connect(self._run_cluster_to_state)
+        layout.addWidget(run_button)
+        layout.addStretch()
+
+        return tab
+
+    def _run_cluster_to_state(self):
+        """Execute the cluster_to_state.py script."""
+        input_file = self.cluster_to_state_input_edit.text()
+
+        if not input_file:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(self, "Missing Input", "Please select an input cluster CSV file.")
+            return
+
+        args = [input_file]
+
+        # Get selected input time unit
+        if self.cluster_input_time_sec.isChecked():
+            input_time_unit = "sec"
+        elif self.cluster_input_time_min.isChecked():
+            input_time_unit = "min"
+        else:
+            input_time_unit = "hr"
+        args.extend(["--input_time_unit", input_time_unit])
+
+        # Get selected output time unit
+        if self.cluster_output_time_sec.isChecked():
+            output_time_unit = "sec"
+        elif self.cluster_output_time_min.isChecked():
+            output_time_unit = "min"
+        else:
+            output_time_unit = "hr"
+        args.extend(["--output_time_unit", output_time_unit])
+
+        self.main_window._run_script("cluster_to_state.py", args)
+
+    def _create_state_to_expfact_tab(self):
+        """Create the State to ExPfact conversion sub-tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+        form = QFormLayout()
+
+        # Input state file
+        self.state_to_expfact_input_edit = QLineEdit()
+        hb_input = QHBoxLayout()
+        hb_input.addWidget(self.state_to_expfact_input_edit)
+        hb_input.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.state_to_expfact_input_edit, "DynamX State CSV File")))
+        form.addRow("Input State File (.csv):", hb_input)
+
+        # Input time unit
+        input_time_layout = QHBoxLayout()
+        self.state_input_time_group = QButtonGroup(self)
+        self.state_input_time_sec = QRadioButton("sec")
+        self.state_input_time_min = QRadioButton("min")
+        self.state_input_time_hr = QRadioButton("hr")
+        self.state_input_time_group.addButton(self.state_input_time_sec)
+        self.state_input_time_group.addButton(self.state_input_time_min)
+        self.state_input_time_group.addButton(self.state_input_time_hr)
+        self.state_input_time_min.setChecked(True)  # Default
+        input_time_layout.addWidget(self.state_input_time_sec)
+        input_time_layout.addWidget(self.state_input_time_min)
+        input_time_layout.addWidget(self.state_input_time_hr)
+        input_time_layout.addStretch()
+        form.addRow("Input Time Unit (CSV):", input_time_layout)
+
+        # Output time unit
+        output_time_layout = QHBoxLayout()
+        self.state_output_time_group = QButtonGroup(self)
+        self.state_output_time_sec = QRadioButton("sec")
+        self.state_output_time_min = QRadioButton("min")
+        self.state_output_time_hr = QRadioButton("hr")
+        self.state_output_time_group.addButton(self.state_output_time_sec)
+        self.state_output_time_group.addButton(self.state_output_time_min)
+        self.state_output_time_group.addButton(self.state_output_time_hr)
+        self.state_output_time_hr.setChecked(True)  # Default
+        output_time_layout.addWidget(self.state_output_time_sec)
+        output_time_layout.addWidget(self.state_output_time_min)
+        output_time_layout.addWidget(self.state_output_time_hr)
+        output_time_layout.addStretch()
+        form.addRow("Output Time Unit (.dexp):", output_time_layout)
+
+        # Normalization method
+        self.state_norm_method_combo = QComboBox()
+        self.state_norm_method_combo.addItems(["1: Theoretical MaxUptake", "2: Empirical Maximum"])
+        form.addRow("Normalization Method:", self.state_norm_method_combo)
+
+        # D2O percentage (only for method 1)
+        self.state_d2o_perc_label = QLabel("D2O Percentage (0-100):")
+        self.state_d2o_perc_spin = QSpinBox()
+        self.state_d2o_perc_spin.setRange(0, 100)
+        self.state_d2o_perc_spin.setValue(90)
+        form.addRow(self.state_d2o_perc_label, self.state_d2o_perc_spin)
+        self.state_norm_method_combo.currentIndexChanged.connect(
+            lambda i: (self.state_d2o_perc_label.setVisible(i==0),
+                      self.state_d2o_perc_spin.setVisible(i==0)))
+
+        layout.addLayout(form)
+
+        run_button = QPushButton("Convert to ExPfact Format")
+        run_button.setObjectName("run_button_state_to_expfact")
+        run_button.clicked.connect(self._run_state_to_expfact)
+        layout.addWidget(run_button)
+        layout.addStretch()
+
+        return tab
+
+    def _run_state_to_expfact(self):
+        """Execute the state_to_expfact.py script."""
+        input_file = self.state_to_expfact_input_edit.text()
+
+        if not input_file:
+            from PyQt6.QtWidgets import QMessageBox
+            QMessageBox.warning(self, "Missing Input", "Please select an input state CSV file.")
+            return
+
+        args = [input_file, "--norm_method", self.state_norm_method_combo.currentText().split(':')[0]]
+
+        # Add D2O percentage if method 1 is selected
+        if self.state_norm_method_combo.currentIndex() == 0:
+            args.extend(["--d2o_perc", str(self.state_d2o_perc_spin.value())])
+
+        # Get selected input time unit
+        if self.state_input_time_sec.isChecked():
+            input_time_unit = "sec"
+        elif self.state_input_time_min.isChecked():
+            input_time_unit = "min"
+        else:
+            input_time_unit = "hr"
+        args.extend(["--input_time_unit", input_time_unit])
+
+        # Get selected output time unit
+        if self.state_output_time_sec.isChecked():
+            output_time_unit = "sec"
+        elif self.state_output_time_min.isChecked():
+            output_time_unit = "min"
+        else:
+            output_time_unit = "hr"
+        args.extend(["--output_time_unit", output_time_unit])
+
+        self.main_window._run_script("state_to_expfact.py", args)
+
     def _run_cross_validation(self):
         args = ["--dexp", self.cv_dexp_edit.text(), "--ass", self.cv_ass_edit.text(), "--seq", self.cv_seq_edit.text(), "--temp", str(self.cv_temp_spin.value()), "--pH", str(self.cv_ph_spin.value())]
         self.main_window._run_script("cross_validation.py", args)
@@ -625,7 +833,6 @@ class UtilitiesTab(QWidget):
             args.append(output_prefix)
         else:
             # Use HXMS filename without extension as prefix
-            import os
             basename = os.path.splitext(os.path.basename(hxms_file))[0]
             args.append(basename)
 

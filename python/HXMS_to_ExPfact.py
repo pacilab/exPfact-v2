@@ -4,6 +4,50 @@ import collections
 import numpy as np
 import pandas as pd
 import math
+import logging
+
+# Set up logging
+logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
+logger = logging.getLogger(__name__)
+
+
+def calculate_n_exchangeable(start: int, end: int, sequence: str, n_term_exclude: int = 1) -> int:
+    """
+    Calculate the number of exchangeable amide hydrogens in a peptide.
+
+    Parameters:
+        start: Start residue position (1-based)
+        end: End residue position (1-based, inclusive)
+        sequence: Full protein sequence
+        n_term_exclude: Number of N-terminal residues to exclude (default=1)
+
+    Returns:
+        Number of exchangeable amide hydrogens
+    """
+    if not sequence or start < 1 or end > len(sequence):
+        # If no sequence or invalid range, estimate conservatively
+        # Assume no prolines, just subtract N-terminal exclusion
+        total_residues = end - start + 1
+        return max(0, total_residues - n_term_exclude)
+
+    # Get peptide sequence (convert to 0-based indexing)
+    peptide_seq = sequence[start-1:end]
+
+    # Count total residues
+    total_residues = len(peptide_seq)
+
+    # Exclude N-terminal residues
+    effective_start = n_term_exclude
+
+    # Count prolines in the exchangeable region
+    exchangeable_seq = peptide_seq[effective_start:]
+    n_prolines = exchangeable_seq.count('P')
+
+    # Calculate exchangeable amides
+    n_exchangeable = len(exchangeable_seq) - n_prolines
+
+    return max(0, n_exchangeable)
+
 
 class HxmsData:
     def __init__(self):
@@ -167,7 +211,7 @@ def write_meta_data_file(hxms_data: HxmsData, output_prefix: str):
         f.write(f"D2O_SATURATION: {hxms_data.metadata['saturation']}\n")
     print(f"Generated {meta_file_path}")
 
-def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_threshold: float = 0.80):
+def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_threshold: float = 0.80, n_term_exclude: int = 1):
     ass_file_path = f"{output_prefix}.ass"
     dexp_file_path = f"{output_prefix}.dexp"
     envelope_file_path = f"{output_prefix}.envelope"
@@ -175,14 +219,21 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
     protein = hxms_data.proteins[0] if hxms_data.proteins else ""
     state = hxms_data.states[protein][0] if protein and hxms_data.states[protein] else ""
     if not protein or not state:
-        print("Error: No protein or state found in HXMS data to process peptides.")
+        logger.error("No protein or state found in HXMS data to process peptides.")
         return
 
     protein_seq = hxms_data.metadata.get('protein_sequence', "") or ""
 
-    # ---- Build peptide index, collect times
+    if not protein_seq:
+        logger.warning("No protein sequence found in metadata. N_exchangeable calculation may be less accurate.")
+
+    logger.info(f"Converting HXMS absolute deuteron counts to ExPfact fractional uptake (0-1)")
+    logger.info(f"Using n_term_exclude = {n_term_exclude}")
+
+    # ---- Build peptide index, collect times, calculate n_exchangeable
     peptide_id_to_index = {}
     unique_peptides_info = []  # (index, start, end, seq)
+    peptide_n_exchangeable = {}  # peptide_id -> n_exchangeable
     peptide_index_counter = 0
     all_times = set()
 
@@ -194,10 +245,21 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
             s, e = int(s_str), int(e_str)
             pep_seq = protein_seq[s-1:e] if (protein_seq and 1 <= s <= e <= len(protein_seq)) else ""
             unique_peptides_info.append((peptide_index_counter, s, e, pep_seq))
+
+            # Calculate n_exchangeable for this peptide
+            n_exch = calculate_n_exchangeable(s, e, protein_seq, n_term_exclude)
+            peptide_n_exchangeable[peptide_id] = n_exch
+
         for tp in timepoints:
             all_times.add(tp['time'])  # already inf->9999999, NaN times skipped
 
     sorted_times = sorted(all_times)
+
+    # Log n_exchangeable statistics
+    n_exch_values = list(peptide_n_exchangeable.values())
+    if n_exch_values:
+        logger.info(f"Calculated n_exchangeable for {len(n_exch_values)} unique peptides:")
+        logger.info(f"  Min: {min(n_exch_values)}, Max: {max(n_exch_values)}, Mean: {np.mean(n_exch_values):.1f}")
 
     # ---- Fill matrices (rows: time, cols: peptide columns in peptide_id_to_index order)
     nT, nP = len(sorted_times), len(unique_peptides_info)
@@ -208,9 +270,19 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
 
     for peptide_id, timepoints in hxms_data.peptides[protein][state].items():
         j = peptide_id_to_index[peptide_id] - 1
+        n_exch = peptide_n_exchangeable[peptide_id]
+
         for tp in timepoints:
             i = time_to_row.get(tp['time'])
-            uptake_matrix[i, j] = tp['uptake']
+            uptake_absolute = tp['uptake']
+
+            # Convert absolute deuteron count to fractional (0-1)
+            if n_exch > 0 and not np.isnan(uptake_absolute):
+                uptake_fractional = uptake_absolute / n_exch
+            else:
+                uptake_fractional = uptake_absolute  # Keep as-is if n_exch is 0 or uptake is NaN
+
+            uptake_matrix[i, j] = uptake_fractional
             env = tp.get('envelope', "")
             envelope_matrix[i][j] = env if env else None
 
@@ -230,14 +302,16 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
     # ---- Write .ass  ==> index start end sequence
     with open(ass_file_path, 'w') as f:
         for index, start, end, seq in sorted(unique_peptides_info):
-            f.write(f"{index} {start} {end} {seq}\n")
+            # Ensure index, start, and end are written as integers
+            f.write(f"{int(index)} {int(start)} {int(end)} {seq}\n")
     print(f"Generated {ass_file_path}")
 
-    # ---- Write .dexp
+    # ---- Write .dexp (convert time from seconds to hours for ExPfact)
     with open(dexp_file_path, 'w') as f:
         for i, t in enumerate(kept_times):
-            values = " ".join(f"{v:.2f}" for v in kept_uptake[i, :])
-            f.write(f"{t:.6f} {values}\n")
+            t_hours = t / 3600.0  # Convert seconds to hours
+            values = " ".join(f"{v:.6f}" for v in kept_uptake[i, :])
+            f.write(f"{t_hours:.6f} {values}\n")
     print(f"Generated {dexp_file_path}")
 
     # ---- Write .envelope (if present originally) with same rows/cols as .dexp
@@ -246,19 +320,25 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
         if any_env and kept_times:
             with open(envelope_file_path, 'w') as f:
                 for i, t in enumerate(kept_times):
+                    t_hours = t / 3600.0  # Convert seconds to hours
                     row_vals = [c if (c is not None) else "" for c in kept_envelope[i]]
                     # Use tabs to avoid commas in envelope strings breaking parsing
-                    f.write(f"{t:.6f}\t" + "\t".join(row_vals) + "\n")
+                    f.write(f"{t_hours:.6f}\t" + "\t".join(row_vals) + "\n")
             print(f"Generated {envelope_file_path}")
         else:
             print("No envelope data to write (none present or dropped by coverage filter).")
 
 def main():
-    parser = argparse.ArgumentParser(description="Convert HXMS file to ExPfact input files.")
+    parser = argparse.ArgumentParser(
+        description="Convert HXMS file to ExPfact input files. "
+                    "Converts absolute deuteron counts (HXMS) to fractional uptake 0-1 (ExPfact)."
+    )
     parser.add_argument("hxms_file", type=str, help="Path to the input HXMS file.")
     parser.add_argument("output_prefix", type=str, help="Prefix for output files.")
     parser.add_argument("--coverage-threshold", type=float, default=0.00,
                         help="Minimum fraction of peptide columns present to keep a time row (default: 0.00) no filtering.")
+    parser.add_argument("--n-term-exclude", type=int, default=1,
+                        help="Number of N-terminal residues to exclude from each peptide (default: 1)")
     args = parser.parse_args()
 
     if not os.path.exists(args.hxms_file):
@@ -268,7 +348,9 @@ def main():
     hxms_data = read_hxms_file(args.hxms_file)
     write_seq_file(hxms_data, args.output_prefix)          # .seq: full protein sequence only
     write_meta_data_file(hxms_data, args.output_prefix)
-    write_ass_and_dexp_files(hxms_data, args.output_prefix, coverage_threshold=args.coverage_threshold)
+    write_ass_and_dexp_files(hxms_data, args.output_prefix,
+                             coverage_threshold=args.coverage_threshold,
+                             n_term_exclude=args.n_term_exclude)
 
 if __name__ == "__main__":
     main()

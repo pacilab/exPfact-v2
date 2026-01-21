@@ -5,6 +5,47 @@ import math
 import numpy as np
 import pandas as pd
 from datetime import date
+import logging
+
+# Set up logging
+logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
+logger = logging.getLogger(__name__)
+
+
+def calculate_n_exchangeable(start: int, end: int, sequence: str) -> int:
+    """
+    Calculate the number of exchangeable amide hydrogens in a peptide.
+
+    Excludes the first N-terminal residue (standard HDX-MS practice).
+
+    Parameters:
+        start: Start residue position (1-based)
+        end: End residue position (1-based, inclusive)
+        sequence: Full protein sequence
+
+    Returns:
+        Number of exchangeable amide hydrogens
+    """
+    if not sequence or start < 1 or end > len(sequence):
+        # If no sequence or invalid range, estimate conservatively
+        # Assume no prolines, subtract first N-terminal residue
+        total_residues = end - start + 1
+        return max(0, total_residues - 1)
+
+    peptide_seq = sequence[start-1:end]
+
+    # Exclude first N-terminal residue (standard HDX-MS practice)
+    # The first residue has no amide NH to exchange
+    exchangeable_seq = peptide_seq[1:]
+
+    # Count prolines in the exchangeable region
+    # Proline has no exchangeable amide hydrogen
+    n_prolines = exchangeable_seq.count('P')
+
+    # Calculate exchangeable amides
+    n_exchangeable = len(exchangeable_seq) - n_prolines
+
+    return max(0, n_exchangeable)
 
 
 def read_meta_file(meta_path: str) -> dict:
@@ -45,7 +86,7 @@ def fmt_uptake(x) -> str:
         return "nan"
     if isinstance(x, float) and math.isnan(x):
         return "nan"
-    return f"{float(x):.2f}"
+    return f"{float(x):.6f}"
 
 def write_hxms(
     out_path: str,
@@ -101,6 +142,9 @@ def convert_expfact_to_hxms(
     with open(seq_path, "r") as f:
         protein_sequence = f.read().strip()
 
+    logger.info(f"Converting ExPfact fractional uptake (0-1) to HXMS absolute deuteron counts")
+    logger.info(f"Excluding first N-terminal residue (standard HDX-MS practice)")
+
     meta_in = read_meta_file(meta_path)
     meta = {
         "PROTEIN_NAME": meta_in.get("PROTEIN_NAME", ""),
@@ -140,23 +184,44 @@ def convert_expfact_to_hxms(
     if n_peptides != ass_df.shape[0]:
         raise ValueError(f"Column count mismatch: .dexp has {n_peptides} peptide columns, .ass has {ass_df.shape[0]} rows.")
 
+    # Calculate n_exchangeable for each peptide
+    n_exchangeable_list = []
+    for j in range(n_peptides):
+        start = int(ass_df.loc[j, "start"])
+        end = int(ass_df.loc[j, "end"])
+        n_exch = calculate_n_exchangeable(start, end, protein_sequence)
+        n_exchangeable_list.append(n_exch)
+
+    # Log n_exchangeable statistics
+    logger.info(f"Calculated n_exchangeable for {len(n_exchangeable_list)} peptides:")
+    logger.info(f"  Min: {min(n_exchangeable_list)}, Max: {max(n_exchangeable_list)}, Mean: {np.mean(n_exchangeable_list):.1f}")
+
     rows = []
-    idx_counter = 1  
+    idx_counter = 1
 
     n_times = uptake_vals.shape[0]
     for j in range(n_peptides):
         start = int(ass_df.loc[j, "start"])
         end = int(ass_df.loc[j, "end"])
-        for i in range(n_times):
-            uptake = uptake_vals[i, j]
+        n_exch = n_exchangeable_list[j]
 
-            if uptake is None or (isinstance(uptake, float) and math.isnan(uptake)):
+        for i in range(n_times):
+            uptake_fractional = uptake_vals[i, j]
+
+            if uptake_fractional is None or (isinstance(uptake_fractional, float) and math.isnan(uptake_fractional)):
                 continue
 
-            t_raw = time_col[i]
-            time_tok = time_to_hxms_token(t_raw, inf_token=inf_token, style=time_format)
+            # Convert fractional (0-1) to absolute deuteron count
+            if n_exch > 0:
+                uptake_absolute = uptake_fractional * n_exch
+            else:
+                uptake_absolute = uptake_fractional  # Keep as-is if n_exch is 0
 
-            uptake_tok = fmt_uptake(uptake)
+            t_raw = time_col[i]
+            t_seconds = t_raw * 3600.0  # Convert hours (ExPfact) to seconds (HXMS)
+            time_tok = time_to_hxms_token(t_seconds, inf_token=inf_token, style=time_format)
+
+            uptake_tok = fmt_uptake(uptake_absolute)
 
             env_tok = ""
             if env_vals is not None:
@@ -186,11 +251,15 @@ def convert_expfact_to_hxms(
         header_date=date.today().isoformat()
     )
 
-    print(f"✅ Generated HXMS file: {out_path}")
+    print(f"Generated HXMS file: {out_path}")
 
 
 def main():
-    p = argparse.ArgumentParser(description="Convert ExPfact files (ass, dexp, seq[, envelope, meta]) back to HX/MS format (peptide-major).")
+    p = argparse.ArgumentParser(
+        description="Convert ExPfact files (ass, dexp, seq[, envelope, meta]) back to HX/MS format (peptide-major). "
+                    "Converts fractional uptake 0-1 (ExPfact) to absolute deuteron counts (HXMS). "
+                    "Excludes the first N-terminal residue (standard HDX-MS practice)."
+    )
     p.add_argument("--ass", required=True, help="Path to .ass file (index start end [sequence])")
     p.add_argument("--dexp", required=True, help="Path to .dexp file (time + uptake columns)")
     p.add_argument("--seq", required=True, help="Path to .seq file (protein sequence)")
