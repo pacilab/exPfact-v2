@@ -130,9 +130,12 @@ def main():
                 # Ensure start and end are written as integers
                 f.write(f"{i+1} {int(start)} {int(end)} {sequences[i]}\n")
 
-        dexp = np.zeros((len(peptides)+1, len(times)))
+        # For method 2, exclude last timepoint from output (it's used only as reference)
+        output_times = times[:-1] if norm_method == "2" else times
+
+        dexp = np.zeros((len(peptides)+1, len(output_times)))
         # Convert times from input unit to output unit
-        converted_times = np.array([convert_time_units(t, input_time_unit, output_time_unit) for t in times])
+        converted_times = np.array([convert_time_units(t, input_time_unit, output_time_unit) for t in output_times])
         dexp[0] = converted_times
 
         for i, (start, end) in enumerate(peptides, 1):
@@ -142,13 +145,13 @@ def main():
             if norm_method == "1":
                 maxUptake = d2o_perc / 100 * sub['MaxUptake'].iloc[0]
             else:
-                fd = sub[sub['Time'] == times[-1]]['Dt'].max(skipna=True)
+                fd = sub[sub['Time'] == times[-1]]['Dt'].mean(skipna=True)
                 if not np.isnan(fd):
                     maxUptake = fd
                 else:
                     maxUptake = back_ex_perc / 100 * sub['MaxUptake'].iloc[0]
 
-            for j, t in enumerate(times):
+            for j, t in enumerate(output_times):
                 data_t = sub[sub['Time'] == t]
                 if not data_t.empty:
                     if norm_method == "1":
