@@ -14,6 +14,7 @@ from PyQt6.QtWidgets import (
     QGroupBox, QRadioButton, QMessageBox
 )
 from PyQt6.QtCore import pyqtSignal
+from settings_manager import settings
 
 class ExpfactTab(QWidget):
     """
@@ -123,15 +124,45 @@ class ExpfactTab(QWidget):
         self.expfact_pfact_cb = QCheckBox("Enable Initial Pfact File")
         self.expfact_pfact_edit = QLineEdit()
         self.expfact_pfact_edit.setEnabled(False)
-        pfact_browse_btn = QPushButton("Browse...")
-        pfact_browse_btn.setEnabled(False)
+        self.pfact_browse_btn = QPushButton("Browse...")
+        self.pfact_browse_btn.setEnabled(False)
         self.expfact_pfact_cb.toggled.connect(self.expfact_pfact_edit.setEnabled)
-        self.expfact_pfact_cb.toggled.connect(pfact_browse_btn.setEnabled)
-        pfact_browse_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_pfact_edit, "Pfact File"))
+        self.expfact_pfact_cb.toggled.connect(self.pfact_browse_btn.setEnabled)
+        self.pfact_browse_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_pfact_edit, "Pfact File"))
         hb_pfact = QHBoxLayout()
         hb_pfact.addWidget(self.expfact_pfact_edit)
-        hb_pfact.addWidget(pfact_browse_btn)
+        hb_pfact.addWidget(self.pfact_browse_btn)
         form.addRow(self.expfact_pfact_cb, hb_pfact)
+
+        # Perturbation options (only enabled when pfact file is enabled)
+        self.expfact_perturb_cb = QCheckBox("Enable Perturbation (±std around initial values)")
+        self.expfact_perturb_cb.setEnabled(False)
+        self.expfact_perturb_cb.setChecked(False)
+
+        self.expfact_perturb_std_spin = QDoubleSpinBox()
+        self.expfact_perturb_std_spin.setRange(0.01, 10.0)
+        self.expfact_perturb_std_spin.setDecimals(2)
+        self.expfact_perturb_std_spin.setSingleStep(0.1)
+        self.expfact_perturb_std_spin.setValue(1.0)
+        self.expfact_perturb_std_spin.setEnabled(False)
+
+        self.expfact_perturb_dist_combo = QComboBox()
+        self.expfact_perturb_dist_combo.addItems(["normal", "uniform"])
+        self.expfact_perturb_dist_combo.setCurrentText("normal")
+        self.expfact_perturb_dist_combo.setEnabled(False)
+
+        # Connect pfact checkbox to enable/disable perturbation checkbox
+        self.expfact_pfact_cb.toggled.connect(self._update_perturb_enabled)
+        # Connect perturbation checkbox to enable/disable std and dist controls
+        self.expfact_perturb_cb.toggled.connect(self.expfact_perturb_std_spin.setEnabled)
+        self.expfact_perturb_cb.toggled.connect(self.expfact_perturb_dist_combo.setEnabled)
+
+        perturb_layout = QHBoxLayout()
+        perturb_layout.addWidget(QLabel("Std:"))
+        perturb_layout.addWidget(self.expfact_perturb_std_spin)
+        perturb_layout.addWidget(QLabel("Distribution:"))
+        perturb_layout.addWidget(self.expfact_perturb_dist_combo)
+        form.addRow(self.expfact_perturb_cb, perturb_layout)
 
         self.expfact_rand_cb = QCheckBox("Enable Random Search")
         self.expfact_rand_cb.setChecked(False)
@@ -140,8 +171,41 @@ class ExpfactTab(QWidget):
         self.expfact_rand_spin.setValue(1000)
         self.expfact_rand_spin.setEnabled(False)
         self.expfact_rand_cb.toggled.connect(self.expfact_rand_spin.setEnabled)
+        self.expfact_rand_cb.toggled.connect(self._update_init_mutual_exclusion)
         form.addRow(self.expfact_rand_cb, self.expfact_rand_spin)
         return group
+
+    def _update_perturb_enabled(self, pfact_enabled):
+        """Enable/disable perturbation controls based on pfact checkbox state."""
+        self.expfact_perturb_cb.setEnabled(pfact_enabled)
+        if not pfact_enabled:
+            self.expfact_perturb_cb.setChecked(False)
+            self.expfact_perturb_std_spin.setEnabled(False)
+            self.expfact_perturb_dist_combo.setEnabled(False)
+        # Update mutual exclusion
+        self._update_init_mutual_exclusion()
+
+    def _update_init_mutual_exclusion(self):
+        """Ensure pfact file and random search are mutually exclusive."""
+        pfact_checked = self.expfact_pfact_cb.isChecked()
+        rand_checked = self.expfact_rand_cb.isChecked()
+
+        # If pfact is checked, disable random search
+        if pfact_checked:
+            self.expfact_rand_cb.setEnabled(False)
+            self.expfact_rand_cb.setChecked(False)
+            self.expfact_rand_spin.setEnabled(False)
+        else:
+            self.expfact_rand_cb.setEnabled(True)
+
+        # If random search is checked, disable pfact
+        if rand_checked:
+            self.expfact_pfact_cb.setEnabled(False)
+            self.expfact_pfact_cb.setChecked(False)
+            self.expfact_pfact_edit.setEnabled(False)
+            self.pfact_browse_btn.setEnabled(False)
+        else:
+            self.expfact_pfact_cb.setEnabled(True)
 
     def _create_optimizer_group(self):
         """Creates the 'Optimizer Backend' group box."""
@@ -160,7 +224,7 @@ class ExpfactTab(QWidget):
 
         self.scipy_method_combo = QComboBox()
         self.scipy_method_combo.addItems(["trust-constr", "L-BFGS-B", "Powell"])
-        self.scipy_method_combo.setCurrentText("trust-constr")
+        self.scipy_method_combo.setCurrentText(settings.default_optimizer)
         scipy_form.addRow("Optimizer Method:", self.scipy_method_combo)
 
         self.expfact_tol_spin = QDoubleSpinBox()
@@ -170,6 +234,8 @@ class ExpfactTab(QWidget):
         scipy_form.addRow("Tolerance (--tol):", self.expfact_tol_spin)
 
         self.scipy_method_combo.currentTextChanged.connect(self._update_tolerance_default)
+        # Update tolerance to match the default optimizer from settings
+        self._update_tolerance_default(settings.default_optimizer)
         layout.addWidget(self.scipy_params_box)
 
         self._create_torch_params_box(layout)
@@ -244,6 +310,12 @@ class ExpfactTab(QWidget):
             self.expfact_tol_spin.setValue(1e-10)
         elif method == "Powell":
             self.expfact_tol_spin.setValue(0)
+
+    def on_settings_changed(self):
+        """Handle settings changes - update default optimizer and tolerance."""
+        new_optimizer = settings.default_optimizer
+        self.scipy_method_combo.setCurrentText(new_optimizer)
+        self._update_tolerance_default(new_optimizer)
 
     def _create_fixed_gamma_box(self):
         """Creates the UI for a fixed gamma value."""
@@ -337,6 +409,12 @@ class ExpfactTab(QWidget):
             "--n-term-exclude", str(n_term_exclude)
         ]
 
+        if self.expfact_pfact_cb.isChecked() and self.expfact_pfact_edit.text():
+            args.extend(["--pfact", self.expfact_pfact_edit.text()])
+            if self.expfact_perturb_cb.isChecked():
+                args.extend(["--perturb-std", str(self.expfact_perturb_std_spin.value())])
+                args.extend(["--perturb-dist", self.expfact_perturb_dist_combo.currentText()])
+
         if self.expfact_rand_cb.isChecked():
             args.extend(["--rand", str(self.expfact_rand_spin.value())])
 
@@ -368,5 +446,9 @@ class ExpfactTab(QWidget):
                     scoping_dict = {"schedule": "hybrid", "phase1_gamma": self.torch_gamma_h_p1_gamma.value(), "phase1_duration": self.torch_gamma_h_p1_dur.value(), "phase2_gamma": self.torch_gamma_h_p2_gamma.value(), "transition_steps": self.torch_gamma_h_trans.value()}
                 torch_opts["gamma_scoping"] = scoping_dict
             args.extend(["--torch_opts", json.dumps(torch_opts)])
+
+        # Add bounds from settings
+        args.extend(["--lower-bound", str(settings.pfact_lower_bound)])
+        args.extend(["--upper-bound", str(settings.pfact_upper_bound)])
 
         self.main_window._run_script("exPfact.py", args)

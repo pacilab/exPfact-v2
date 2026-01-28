@@ -1,10 +1,10 @@
-import os, sys, time, argparse, json
+import os, sys, time, argparse, json, random
 from multiprocessing import Pool
 import numpy as np
 import torch
 
 from calc_dpred import calculate_dpred
-from calculate import cost_function, do_random_search, fit_pfact
+from calculate import cost_function, do_random_search, fit_pfact, PFACT_LOWER_BOUND, PFACT_UPPER_BOUND
 from kint import calculate_kint_for_sequence
 from read import read_assignments, read_configuration, read_dexp, read_pfact, read_seq
 from write import write_diff, write_dpred, write_pfact
@@ -32,7 +32,21 @@ def build_assignment_matrix(assignments_list, num_residues, n_term_exclude=1):
 
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
-        seq, res1, resn, use_torch, torch_opts, method='trust-constr', n_term_exclude=1, seed=None):
+        seq, res1, resn, use_torch, torch_opts, method='trust-constr', n_term_exclude=1,
+        perturb_std=None, perturb_dist='normal', lower_bound=None, upper_bound=None,
+        rep_num=1, seed=None):
+    # Set random seeds at the start for reproducibility
+    if seed is not None:
+        np.random.seed(seed)
+        if use_torch:
+            torch.manual_seed(seed)
+        log.info(f"Random seed set to {seed}")
+
+    # Use provided bounds or fall back to defaults
+    pfact_lower = lower_bound if lower_bound is not None else PFACT_LOWER_BOUND
+    pfact_upper = upper_bound if upper_bound is not None else PFACT_UPPER_BOUND
+    log.info(f"Using bounds: lower={pfact_lower}, upper={pfact_upper}")
+
     log.info(f"Running ExPfact, output name: {output_file}")
     if use_torch:
         log.info(f"Using PyTorch backend on device: {torch_opts.get('device', 'cpu')}")
@@ -45,13 +59,22 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     num_residues = len(kint)
     if not pfact:
         if random_steps:
-            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=seed)
+            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=seed, lower_bound=pfact_lower, upper_bound=pfact_upper)
             init_array = rand_output[min(rand_output.keys())]
         else:
             init_array = [1 if i not in prolines or i == 0 or i + 1 in pfactor_filter else -1 for i in range(num_residues)]
     else:
         init_array = read_pfact(pfact)
-    bounds = [ (1e-5, 30) if x >= 0 else (-1, -1) for x in init_array ]
+        if perturb_std is not None:
+            log.info(f"Perturbing initial pfact values with std={perturb_std}, dist={perturb_dist}")
+            for i in range(len(init_array)):
+                if init_array[i] >= 0:  # Only perturb non-proline residues
+                    if perturb_dist == 'normal':
+                        perturbation = np.random.normal(0, perturb_std)
+                    else:  # uniform
+                        perturbation = np.random.uniform(-perturb_std, perturb_std)
+                    init_array[i] = np.clip(init_array[i] + perturbation, pfact_lower, pfact_upper)
+    bounds = [(pfact_lower, pfact_upper) if x >= 0 else (-1, -1) for x in init_array]
     if use_torch:
         assignment_arg = build_assignment_matrix(assignments, num_residues, n_term_exclude)
     else:
@@ -65,7 +88,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     score_no_harm = cost_function(pfit.x, dexp, time_points, assignments, 0.0, kint, weights, n_term_exclude)
     print(f"Final cost function (with harm): {score_harm}")
     print(f"Final cost function (no harm): {score_no_harm}")
-    return (seed, score_harm, score_no_harm)
+    return (rep_num, score_harm, score_no_harm)
 
 
 def main(argv):
@@ -91,6 +114,10 @@ def main(argv):
     parser.add_argument("--torch_opts", type=str, help="JSON string of Entropy-SGD hyper-params")
     parser.add_argument("--force-cpu", action="store_true", help="Force CPU usage even if a GPU is available")
     parser.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default=1)")
+    parser.add_argument("--perturb-std", type=float, default=None, help="Standard deviation for perturbing initial pfact values (requires --pfact)")
+    parser.add_argument("--perturb-dist", type=str, choices=["normal", "uniform"], default="normal", help="Distribution for perturbation: 'normal' (Gaussian) or 'uniform' (default=normal)")
+    parser.add_argument("--lower-bound", type=float, default=None, help="Lower bound for protection factors (default: 1e-5)")
+    parser.add_argument("--upper-bound", type=float, default=None, help="Upper bound for protection factors (default: 16.0)")
 
 
     if len(argv) > 0 and argv[0].endswith(".json"):
@@ -99,7 +126,7 @@ def main(argv):
         opts = None
     else:
         opts = parser.parse_args(argv)
-        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, }
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, }
         if opts.dexp:
             dexp_data, times_data = read_dexp(opts.dexp)
             config["dexp"] = dexp_data
@@ -122,6 +149,10 @@ def main(argv):
         config.setdefault("torch_opts", {})
         config.setdefault("force_cpu", False)
         config.setdefault("n_term_exclude", 1)
+        config.setdefault("perturb_std", None)
+        config.setdefault("perturb_dist", "normal")
+        config.setdefault("lower_bound", None)
+        config.setdefault("upper_bound", None)
 
 
     if config["use_torch"]:
@@ -145,7 +176,10 @@ def main(argv):
             out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
             config.get("temperature"), config.get("sequence"), config.get("res1"),
             config.get("resn"), config.get("use_torch"), config.get("torch_opts"),
-            config.get("method", "trust-constr"), config.get("n_term_exclude", 1), i,
+            config.get("method", "trust-constr"), config.get("n_term_exclude", 1),
+            config.get("perturb_std"), config.get("perturb_dist", "normal"),
+            config.get("lower_bound"), config.get("upper_bound"),
+            i, random.randint(0, 2**31 - 1),
         ))
 
     tic = time.time()
