@@ -68,14 +68,19 @@ def read_pfact(pfact_file: Union[str, Path]) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        1D array of ln(P) values.
+        1D array of ln(P) values. Proline residues (represented as 0 or -1
+        in the file) are normalized to -1.
     """
     values = []
     with open(pfact_file, 'r') as f:
         for line in f:
             parts = line.strip().split()
             if len(parts) >= 2:
-                values.append(float(parts[1]))
+                val = float(parts[1])
+                # Normalize proline representation: both 0 and -1 mean "not optimized"
+                if val == 0:
+                    val = -1
+                values.append(val)
     return np.array(values, dtype=float)
 
 
