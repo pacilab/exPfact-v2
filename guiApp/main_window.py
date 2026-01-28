@@ -24,6 +24,8 @@ from tabs.pfact2dpred_tab import Pfact2DpredTab
 from tabs.isotopes_tab import IsotopesTab
 from tabs.utilities_tab import UtilitiesTab
 from tabs.analysis_tab import AnalysisTab
+from tabs.settings_tab import SettingsTab
+from settings_manager import settings
 
 # --- NEW Global Configuration and Path Setup ---
 # This logic determines the correct paths whether running as a script or a frozen app.
@@ -38,8 +40,11 @@ else:
     GUI_APP_LOCATION = os.path.dirname(os.path.abspath(__file__))
     PROJECT_ROOT = os.path.dirname(GUI_APP_LOCATION)
 
+# Initialize settings manager with project root
+settings.initialize(PROJECT_ROOT)
+
 # These paths will now be correct in both modes
-RESULTS_DIR = os.path.join(PROJECT_ROOT, 'results')
+RESULTS_DIR = settings.results_dir
 SCRIPT_DIR = os.path.join(PROJECT_ROOT, 'python')
 
 # Ensure the results directory exists and change the working directory
@@ -83,6 +88,8 @@ class ExPfactGUI(QMainWindow):
         self.isotopes_tab = IsotopesTab(self)
         self.utilities_tab = UtilitiesTab(self)
         self.analysis_tab = AnalysisTab(self)
+        self.settings_tab = SettingsTab(self)
+        self.console_tab = self._create_console_tab()
 
         self.tab_widget.addTab(self.expfact_tab, "ExPfact Fitting")
         self.tab_widget.addTab(self.md2pfact_tab, "MD to Pfact")
@@ -90,31 +97,47 @@ class ExPfactGUI(QMainWindow):
         self.tab_widget.addTab(self.isotopes_tab, "Isotopic Envelopes")
         self.tab_widget.addTab(self.analysis_tab, "Analysis")
         self.tab_widget.addTab(self.utilities_tab, "Utilities")
+        self.tab_widget.addTab(self.console_tab, "Console Output")
+        self.tab_widget.addTab(self.settings_tab, "Settings")
 
         # Connect signals between tabs for cross-communication
         self.expfact_tab.prefixChanged.connect(
             self.utilities_tab.update_desc_stats_prefix
         )
 
-        # Console output area with clear button
-        console_header_layout = QHBoxLayout()
-        console_label = QLabel("<b>Console Output:</b>")
-        clear_console_btn = QPushButton("Clear Console")
-        clear_console_btn.setMaximumWidth(150)
-        clear_console_btn.clicked.connect(self._clear_console)
-        console_header_layout.addWidget(console_label)
-        console_header_layout.addStretch()
-        console_header_layout.addWidget(clear_console_btn)
-        self.main_layout.addLayout(console_header_layout)
-
-        self.log_output_area = QTextEdit()
-        self.log_output_area.setReadOnly(True)
-        self.log_output_area.setFontFamily("monospace")
-        self.main_layout.addWidget(self.log_output_area, 1)
+        # Connect settings changes to update components dynamically
+        self.settings_tab.settingsChanged.connect(self._on_settings_changed)
+        self.settings_tab.settingsChanged.connect(self.expfact_tab.on_settings_changed)
 
         self.status_bar = QStatusBar()
         self.setStatusBar(self.status_bar)
         self.status_bar.showMessage("ExPfact Suite GUI Ready. Developed by Mahmoud Shalash, Paci Lab, The University of Bologna.")
+
+    def _create_console_tab(self):
+        """Creates the Console Output tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        # Header with clear button
+        header_layout = QHBoxLayout()
+        header_label = QLabel("<b>Console Output</b> - All script output and messages are displayed here.")
+        header_label.setStyleSheet("font-style: italic; color: gray;")
+        clear_console_btn = QPushButton("Clear Console")
+        clear_console_btn.setMaximumWidth(150)
+        clear_console_btn.clicked.connect(self._clear_console)
+        header_layout.addWidget(header_label)
+        header_layout.addStretch()
+        header_layout.addWidget(clear_console_btn)
+        layout.addLayout(header_layout)
+
+        # Console text area
+        self.log_output_area = QTextEdit()
+        self.log_output_area.setReadOnly(True)
+        self.log_output_area.setFontFamily("monospace")
+        self.log_output_area.setStyleSheet("QTextEdit { background-color: #1e1e1e; color: #d4d4d4; }")
+        layout.addWidget(self.log_output_area)
+
+        return tab
 
     def _log_message(self, message, is_error=False):
         """Appends a message to the log area."""
@@ -128,6 +151,14 @@ class ExPfactGUI(QMainWindow):
         """Clears the console output area."""
         self.log_output_area.clear()
         self._log_message("<i>Console cleared.</i>")
+
+    def _on_settings_changed(self):
+        """Handle settings changes - update working directory."""
+        global RESULTS_DIR
+        RESULTS_DIR = settings.results_dir
+        os.makedirs(RESULTS_DIR, exist_ok=True)
+        os.chdir(RESULTS_DIR)
+        self._log_message(f"<i>Settings updated. Working directory: {RESULTS_DIR}</i>")
 
     def _browse_file(self, line_edit, caption="Open File", file_filter="All Files (*.*)"):
         """Opens a file dialog and sets the selected file path to a line edit."""
