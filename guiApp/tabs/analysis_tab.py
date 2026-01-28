@@ -20,6 +20,7 @@ from PyQt6.QtCore import Qt, QSize
 
 from widgets.mpl_canvas import MplCanvas
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
+from settings_manager import settings
 
 
 class DetachedPlotWindow(QDialog):
@@ -111,7 +112,23 @@ class AnalysisTab(QWidget):
     # ===================================================================
 
     def _create_pfact_analysis_tab(self):
-        """Creates the Protection Factor Analysis sub-tab."""
+        """Creates the Protection Factor Analysis sub-tab with nested tabs."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        # Create nested tab widget for folder vs file comparison
+        pfact_tab_widget = QTabWidget(tab)
+
+        # Add sub-tabs
+        pfact_tab_widget.addTab(self._create_folder_comparison_tab(), "Result Folders")
+        pfact_tab_widget.addTab(self._create_file_comparison_tab(), "Result Files")
+
+        layout.addWidget(pfact_tab_widget)
+
+        return tab
+
+    def _create_folder_comparison_tab(self):
+        """Creates the folder-based comparison sub-tab."""
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
@@ -208,22 +225,73 @@ class AnalysisTab(QWidget):
         options_group = QGroupBox("Comparison Options")
         options_layout = QFormLayout(options_group)
 
-        # Compare mode
-        self.compare_mode_combo = QComboBox()
-        self.compare_mode_combo.addItems(["Both (Best & Average)", "Best Run Only", "Average Only"])
-        self.compare_mode_combo.setCurrentIndex(0)
-        options_layout.addRow("ln(P) Comparison Mode:", self.compare_mode_combo)
-
-        # Plot together checkbox
+        # Plot together checkbox (at top for visibility)
         self.plot_together_checkbox = QCheckBox("Plot all folders together for direct comparison")
         self.plot_together_checkbox.setToolTip("Overlay multiple datasets on the same plots (requires 2+ folders)")
-        options_layout.addRow("", self.plot_together_checkbox)
+        options_layout.addRow("Multi-folder:", self.plot_together_checkbox)
+
+        # Compare mode
+        self.compare_mode_combo = QComboBox()
+        self.compare_mode_combo.addItems(["Both (Best & Average)", "Best Run Only", "Average Only", "All Runs"])
+        self.compare_mode_combo.setCurrentIndex(0)
+        self.compare_mode_combo.currentTextChanged.connect(self._on_compare_mode_changed)
+        options_layout.addRow("ln(P) Comparison Mode:", self.compare_mode_combo)
+
+        # All Runs Visualization Options (only enabled when "All Runs" mode is selected)
+        # Each checkbox produces its own separate plot file
+
+        # Overlay checkbox (default checked when All Runs is selected)
+        overlay_layout = QHBoxLayout()
+        self.overlay_checkbox = QCheckBox("Overlay runs")
+        self.overlay_checkbox.setToolTip("Plot all individual runs with low transparency (overlapping creates darker lines)")
+        self.overlay_checkbox.setEnabled(False)  # Disabled by default
+        self.overlay_checkbox.setChecked(True)  # Will be shown when All Runs selected
+        self.overlay_checkbox.toggled.connect(self._on_overlay_toggled)
+        self.all_runs_alpha_edit = QLineEdit("0.01")
+        self.all_runs_alpha_edit.setMaximumWidth(60)
+        self.all_runs_alpha_edit.setEnabled(False)
+        self.all_runs_alpha_edit.setToolTip("Transparency (0.001-1.0). Lower = more transparent.")
+        overlay_layout.addWidget(self.overlay_checkbox)
+        overlay_layout.addWidget(QLabel("alpha:"))
+        overlay_layout.addWidget(self.all_runs_alpha_edit)
+        overlay_layout.addStretch()
+        options_layout.addRow("All Runs Viz:", overlay_layout)
+
+        # Statistical Bands checkbox
+        self.statistical_bands_checkbox = QCheckBox("Statistical Bands (10th/25th/50th/75th/90th percentiles)")
+        self.statistical_bands_checkbox.setToolTip("Show percentile bands - median line with shaded IQR and outer ranges")
+        self.statistical_bands_checkbox.setEnabled(False)  # Disabled by default
+        options_layout.addRow("", self.statistical_bands_checkbox)
+
+        # Exclude ln(P) threshold checkbox and input
+        exclude_threshold_layout = QHBoxLayout()
+        self.exclude_threshold_checkbox = QCheckBox("Exclude ln(P) ≤")
+        self.exclude_threshold_checkbox.setToolTip("Filter out residues with ln(P) below this threshold (e.g., 5 for too-fast exchange)")
+        self.exclude_threshold_checkbox.setChecked(False)
+        self.exclude_threshold_edit = QLineEdit("5.0")
+        self.exclude_threshold_edit.setMaximumWidth(80)
+        self.exclude_threshold_edit.setEnabled(False)  # Disabled by default
+        self.exclude_threshold_checkbox.toggled.connect(self.exclude_threshold_edit.setEnabled)
+        exclude_threshold_layout.addWidget(self.exclude_threshold_checkbox)
+        exclude_threshold_layout.addWidget(self.exclude_threshold_edit)
+        exclude_threshold_layout.addWidget(QLabel("(too fast to measure)"))
+        exclude_threshold_layout.addStretch()
+        options_layout.addRow("Filtering:", exclude_threshold_layout)
 
         # Output prefix
         self.output_prefix_edit = QLineEdit("comparison")
-        options_layout.addRow("Output File Prefix:", self.output_prefix_edit)
+        self.output_prefix_edit.setToolTip("Prefix for output filenames (e.g., 'comparison' -> 'comparison_lnp_scatter.png')")
+        options_layout.addRow("Output Prefix:", self.output_prefix_edit)
 
         layout.addWidget(options_group)
+
+        # Clustering Options Group
+        self.clustering_group = self._create_clustering_group()
+        layout.addWidget(self.clustering_group)
+
+        # Set initial UI state after all elements are created
+        self._on_clustering_algo_changed(self.clustering_algo_combo.currentText())
+        self._on_compare_mode_changed(self.compare_mode_combo.currentText())
 
         # Run button
         run_button_layout = QHBoxLayout()
@@ -240,6 +308,65 @@ class AnalysisTab(QWidget):
 
         return tab
 
+    def _create_clustering_group(self):
+        """Creates the 'Clustering Options' group box."""
+        from PyQt6.QtWidgets import QSpinBox
+        group = QGroupBox("Clustering Options")
+        layout = QFormLayout(group)
+        group.setCheckable(True)
+        group.setChecked(False)
+        group.setTitle("Enable Clustering (requires 'All Runs' mode)")
+
+        # Algorithm selection
+        self.clustering_algo_combo = QComboBox()
+        self.clustering_algo_combo.addItems(["DBSCAN", "K-means"])
+        layout.addRow("Algorithm:", self.clustering_algo_combo)
+
+        # --- Parameter widgets for each algorithm ---
+        self.param_stack = QStackedWidget()
+        
+        # K-means parameters
+        kmeans_widget = QWidget()
+        kmeans_layout = QFormLayout(kmeans_widget)
+        kmeans_layout.setContentsMargins(0, 0, 0, 0)
+        self.kmeans_k_spin = QSpinBox()
+        self.kmeans_k_spin.setRange(2, 10)
+        self.kmeans_k_spin.setValue(3)
+        kmeans_layout.addRow("Number of clusters (k):", self.kmeans_k_spin)
+        
+        # DBSCAN parameters
+        dbscan_widget = QWidget()
+        dbscan_layout = QFormLayout(dbscan_widget)
+        dbscan_layout.setContentsMargins(0, 0, 0, 0)
+        self.dbscan_eps_edit = QLineEdit("auto")
+        self.dbscan_eps_edit.setToolTip("Enter a number, or 'auto' to use a heuristic to find the value.")
+        self.dbscan_min_samples_spin = QSpinBox()
+        self.dbscan_min_samples_spin.setRange(2, 100)
+        self.dbscan_min_samples_spin.setValue(5)
+        dbscan_layout.addRow("Eps:", self.dbscan_eps_edit)
+        dbscan_layout.addRow("Min Samples:", self.dbscan_min_samples_spin)
+
+        self.param_stack.addWidget(dbscan_widget) # Index 0
+        self.param_stack.addWidget(kmeans_widget) # Index 1
+        
+        layout.addRow(self.param_stack)
+        
+        # --- Visualization options ---
+        self.clustering_viz_combo = QComboBox()
+        self.clustering_viz_combo.addItems(["Combined (runs + centroids)", "Color-coded runs", "Cluster representatives"])
+        layout.addRow("Visualization:", self.clustering_viz_combo)
+        
+        self.highlight_outliers_checkbox = QCheckBox("Highlight outliers")
+        self.highlight_outliers_checkbox.setToolTip("For DBSCAN, show outlier runs (label -1) as distinct gray lines.")
+        self.highlight_outliers_checkbox.setChecked(True)
+        layout.addRow("", self.highlight_outliers_checkbox)
+
+        # --- Connect signals ---
+        self.clustering_algo_combo.currentTextChanged.connect(self._on_clustering_algo_changed)
+        group.toggled.connect(self._on_clustering_enabled_toggled)
+
+        return group
+
     def _add_result_folder(self):
         """Open a directory dialog to add a result folder with custom label."""
         from PyQt6.QtWidgets import QFileDialog, QInputDialog
@@ -248,7 +375,7 @@ class AnalysisTab(QWidget):
         folder = QFileDialog.getExistingDirectory(
             self,
             "Select ExPfact Results Folder",
-            "",
+            settings.results_dir,
             QFileDialog.Option.ShowDirsOnly
         )
         if folder:
@@ -305,6 +432,53 @@ class AnalysisTab(QWidget):
         """Clear all folders from the list."""
         self.folders_list.clear()
         self.folder_data.clear()
+
+    def _on_clustering_enabled_toggled(self, checked):
+        """Enable/disable clustering widgets when the groupbox is toggled."""
+        is_all_runs = "All Runs" in self.compare_mode_combo.currentText()
+        # The groupbox should only be truly interactive if the mode is 'All Runs'
+        if not is_all_runs:
+            checked = False
+
+        # Enable/disable all child widgets within the groupbox
+        for i in range(self.clustering_group.layout().count()):
+            item = self.clustering_group.layout().itemAt(i)
+            if item and item.widget():
+                item.widget().setEnabled(checked)
+        
+        # After setting the general state, update algorithm-specific widgets
+        if checked:
+            self._on_clustering_algo_changed(self.clustering_algo_combo.currentText())
+
+    def _on_clustering_algo_changed(self, algo_name):
+        """Show the correct parameter widget for the selected clustering algorithm."""
+        if algo_name == "DBSCAN":
+            self.param_stack.setCurrentIndex(0)
+            self.highlight_outliers_checkbox.setEnabled(True)
+        elif algo_name == "K-means":
+            self.param_stack.setCurrentIndex(1)
+            self.highlight_outliers_checkbox.setEnabled(False) # Outliers are not a concept in k-means
+            self.highlight_outliers_checkbox.setChecked(False)
+
+    def _on_compare_mode_changed(self, mode_text):
+        """Enable/disable all runs options based on compare mode selection."""
+        is_all_runs = "All Runs" in mode_text
+        # Enable/disable all visualization checkboxes
+        self.overlay_checkbox.setEnabled(is_all_runs)
+        self.statistical_bands_checkbox.setEnabled(is_all_runs)
+        # Alpha is enabled only if all_runs is selected AND overlay is checked
+        self.all_runs_alpha_edit.setEnabled(is_all_runs and self.overlay_checkbox.isChecked())
+        
+        # Enable/disable the entire clustering groupbox
+        self.clustering_group.setEnabled(is_all_runs)
+        if not is_all_runs:
+            self.clustering_group.setChecked(False) # Uncheck it if mode is not 'All Runs'
+
+    def _on_overlay_toggled(self, checked):
+        """Enable/disable alpha input based on overlay checkbox selection."""
+        is_all_runs = "All Runs" in self.compare_mode_combo.currentText()
+        # Alpha is enabled only if all_runs is selected AND overlay is checked
+        self.all_runs_alpha_edit.setEnabled(is_all_runs and checked)
 
     def _run_comparison(self):
         """Gathers settings and tells the main window to run the comparison script."""
@@ -363,6 +537,42 @@ class AnalysisTab(QWidget):
             args.extend(["--compare_mode", "best"])
         elif "Average Only" in compare_mode_text:
             args.extend(["--compare_mode", "average"])
+        elif "All Runs" in compare_mode_text:
+            args.extend(["--compare_mode", "all_runs"])
+
+            # Check at least one visualization method is selected
+            if not self.overlay_checkbox.isChecked() and not self.statistical_bands_checkbox.isChecked():
+                QMessageBox.warning(
+                    self,
+                    "No Visualization Selected",
+                    "Please select at least one visualization method (Overlay runs or Statistical Bands)."
+                )
+                return
+
+            # Add overlay flag and alpha if checked
+            if self.overlay_checkbox.isChecked():
+                args.append("--overlay_runs")
+                try:
+                    alpha_value = float(self.all_runs_alpha_edit.text())
+                    if alpha_value <= 0 or alpha_value > 1:
+                        QMessageBox.warning(
+                            self,
+                            "Invalid Alpha Value",
+                            "Alpha value must be between 0 and 1 (e.g., 0.01 for 1% opacity)."
+                        )
+                        return
+                    args.extend(["--all_runs_alpha", str(alpha_value)])
+                except ValueError:
+                    QMessageBox.warning(
+                        self,
+                        "Invalid Alpha Value",
+                        "Please enter a valid number for the alpha parameter (e.g., 0.01)."
+                    )
+                    return
+
+            # Add statistical bands flag if checked
+            if self.statistical_bands_checkbox.isChecked():
+                args.append("--statistical_bands")
         else:  # Both
             args.extend(["--compare_mode", "both"])
 
@@ -370,8 +580,272 @@ class AnalysisTab(QWidget):
         if self.plot_together_checkbox.isChecked():
             args.append("--plot_together")
 
+        # Add exclude_lnp_threshold if checkbox is checked
+        if self.exclude_threshold_checkbox.isChecked():
+            try:
+                threshold_value = float(self.exclude_threshold_edit.text())
+                args.extend(["--exclude_lnp_threshold", str(threshold_value)])
+            except ValueError:
+                QMessageBox.warning(
+                    self,
+                    "Invalid Threshold",
+                    "Please enter a valid number for the ln(P) exclusion threshold."
+                )
+                return
+
+        # Add clustering arguments if enabled
+        if self.clustering_group.isChecked():
+            args.append("--clustering")
+            
+            # Algorithm and its parameters
+            algo_text = self.clustering_algo_combo.currentText().lower()
+            algo = "kmeans" if "k-means" in algo_text else "dbscan"
+            args.extend(["--clustering_algorithm", algo])
+
+            if algo == "kmeans":
+                args.extend(["--clustering_k", str(self.kmeans_k_spin.value())])
+            elif algo == "dbscan":
+                args.extend(["--clustering_eps", self.dbscan_eps_edit.text()])
+                args.extend(["--clustering_min_samples", str(self.dbscan_min_samples_spin.value())])
+            
+            # Visualization style
+            viz_style = self.clustering_viz_combo.currentText()
+            if "Color-coded" in viz_style:
+                args.extend(["--clustering_viz", "color_coded"])
+            elif "representatives" in viz_style:
+                args.extend(["--clustering_viz", "representatives"])
+            else: # Combined
+                args.extend(["--clustering_viz", "combined"])
+            
+            # Outlier highlighting
+            if self.highlight_outliers_checkbox.isChecked():
+                args.append("--highlight_outliers")
+
         # Run the script
         self.main_window._run_script("compare_results.py", args)
+
+    def _create_file_comparison_tab(self):
+        """Creates the file-based comparison sub-tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        # Information label
+        info_label = QLabel(
+            "Compare individual .pfact files directly against ground truth.\n"
+            "Simple file-based comparison with statistical analysis."
+        )
+        info_label.setStyleSheet("font-style: italic; padding: 5px;")
+        layout.addWidget(info_label)
+
+        # Ground Truth File Group
+        truth_group = QGroupBox("Ground Truth File (required)")
+        truth_layout = QFormLayout(truth_group)
+
+        # Ground truth ln(P) file
+        self.file_lnp_true_edit = QLineEdit()
+        hb_lnp = QHBoxLayout()
+        hb_lnp.addWidget(self.file_lnp_true_edit)
+        hb_lnp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.file_lnp_true_edit, "Ground Truth ln(P) File (*.pfact)")))
+        truth_layout.addRow("Ground Truth ln(P) File:", hb_lnp)
+
+        layout.addWidget(truth_group)
+
+        # Result Files Group
+        files_group = QGroupBox("Protection Factor Files to Compare")
+        files_layout = QVBoxLayout(files_group)
+
+        files_info = QLabel(
+            "Add one or more .pfact files to compare against ground truth.\n"
+            "Files will be analyzed individually and compared statistically."
+        )
+        files_info.setStyleSheet("font-style: italic; font-size: 9pt;")
+        files_layout.addWidget(files_info)
+
+        # List widget for result files
+        self.pfact_files_list = QListWidget()
+        self.pfact_files_list.setMinimumHeight(120)
+        self.pfact_file_data = []  # List of (file_path, custom_label) tuples
+        files_layout.addWidget(self.pfact_files_list)
+
+        # Buttons for managing files
+        files_buttons_layout = QHBoxLayout()
+        add_file_btn = QPushButton("Add File...")
+        add_file_btn.clicked.connect(self._add_pfact_file)
+        edit_file_label_btn = QPushButton("Edit Label")
+        edit_file_label_btn.clicked.connect(self._edit_pfact_file_label)
+        remove_file_btn = QPushButton("Remove Selected")
+        remove_file_btn.clicked.connect(self._remove_selected_pfact_files)
+        clear_files_btn = QPushButton("Clear All")
+        clear_files_btn.clicked.connect(self._clear_all_pfact_files)
+
+        files_buttons_layout.addWidget(add_file_btn)
+        files_buttons_layout.addWidget(edit_file_label_btn)
+        files_buttons_layout.addWidget(remove_file_btn)
+        files_buttons_layout.addWidget(clear_files_btn)
+        files_buttons_layout.addStretch()
+        files_layout.addLayout(files_buttons_layout)
+
+        layout.addWidget(files_group)
+
+        # Options Group
+        options_group = QGroupBox("Output Options")
+        options_layout = QFormLayout(options_group)
+
+        # Exclude ln(P) threshold checkbox and input
+        file_exclude_threshold_layout = QHBoxLayout()
+        self.file_exclude_threshold_checkbox = QCheckBox("Exclude ln(P) ≤")
+        self.file_exclude_threshold_checkbox.setToolTip("Filter out residues with ln(P) below this threshold (e.g., 5 for too-fast exchange)")
+        self.file_exclude_threshold_checkbox.setChecked(False)
+        self.file_exclude_threshold_edit = QLineEdit("5.0")
+        self.file_exclude_threshold_edit.setMaximumWidth(80)
+        self.file_exclude_threshold_edit.setEnabled(False)  # Disabled by default
+        self.file_exclude_threshold_checkbox.toggled.connect(self.file_exclude_threshold_edit.setEnabled)
+        file_exclude_threshold_layout.addWidget(self.file_exclude_threshold_checkbox)
+        file_exclude_threshold_layout.addWidget(self.file_exclude_threshold_edit)
+        file_exclude_threshold_layout.addWidget(QLabel("(too fast to measure)"))
+        file_exclude_threshold_layout.addStretch()
+        options_layout.addRow("Filtering:", file_exclude_threshold_layout)
+
+        # Output prefix
+        self.file_output_prefix_edit = QLineEdit("pfact_comparison")
+        options_layout.addRow("Output File Prefix:", self.file_output_prefix_edit)
+
+        layout.addWidget(options_group)
+
+        # Run button
+        run_button_layout = QHBoxLayout()
+        run_button_layout.addStretch()
+        run_button = QPushButton("Run File Comparison")
+        run_button.setObjectName("run_button_file_comparison")
+        run_button.setMinimumWidth(200)
+        run_button.clicked.connect(self._run_file_comparison)
+        run_button_layout.addWidget(run_button)
+        run_button_layout.addStretch()
+        layout.addLayout(run_button_layout)
+
+        layout.addStretch()
+
+        return tab
+
+    def _add_pfact_file(self):
+        """Open a file dialog to add a .pfact file with custom label."""
+        from PyQt6.QtWidgets import QFileDialog, QInputDialog
+        from pathlib import Path
+
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Protection Factor File",
+            settings.results_dir,
+            "Pfact Files (*.pfact);;All Files (*)"
+        )
+
+        if file_path:
+            # Check if file is already in the list
+            existing_files = [path for path, label in self.pfact_file_data]
+            if file_path in existing_files:
+                QMessageBox.information(self, "File Already Added",
+                                      f"The file is already in the list:\n{file_path}")
+                return
+
+            # Ask for custom label
+            default_label = Path(file_path).stem
+            label, ok = QInputDialog.getText(
+                self,
+                "Set File Label",
+                f"Enter a custom label for this file\n(will be used in plots and tables):",
+                text=default_label
+            )
+
+            if ok and label:
+                self.pfact_file_data.append((file_path, label))
+                self.pfact_files_list.addItem(f"{label} ({file_path})")
+
+    def _edit_pfact_file_label(self):
+        """Edit the label of the selected file."""
+        from PyQt6.QtWidgets import QInputDialog
+
+        current_row = self.pfact_files_list.currentRow()
+        if current_row < 0:
+            QMessageBox.warning(self, "No Selection", "Please select a file to edit.")
+            return
+
+        file_path, old_label = self.pfact_file_data[current_row]
+
+        new_label, ok = QInputDialog.getText(
+            self,
+            "Edit File Label",
+            f"Enter new label for:\n{file_path}",
+            text=old_label
+        )
+
+        if ok and new_label:
+            self.pfact_file_data[current_row] = (file_path, new_label)
+            self.pfact_files_list.item(current_row).setText(f"{new_label} ({file_path})")
+
+    def _remove_selected_pfact_files(self):
+        """Remove selected files from the list."""
+        for item in self.pfact_files_list.selectedItems():
+            row = self.pfact_files_list.row(item)
+            self.pfact_file_data.pop(row)
+            self.pfact_files_list.takeItem(row)
+
+    def _clear_all_pfact_files(self):
+        """Clear all files from the list."""
+        self.pfact_files_list.clear()
+        self.pfact_file_data.clear()
+
+    def _run_file_comparison(self):
+        """Gathers settings and runs the file-based comparison script."""
+        # Validate inputs
+        lnp_file = self.file_lnp_true_edit.text().strip()
+
+        if not lnp_file:
+            QMessageBox.warning(
+                self,
+                "Input Required",
+                "Please provide a ground truth ln(P) file."
+            )
+            return
+
+        # Get result files
+        if len(self.pfact_file_data) < 1:
+            QMessageBox.warning(
+                self,
+                "Files Required",
+                "Please add at least 1 .pfact file to compare."
+            )
+            return
+
+        # Extract file paths and labels
+        files = [path for path, label in self.pfact_file_data]
+        labels = [label for path, label in self.pfact_file_data]
+
+        # Build command arguments
+        args = ["--lnp_true", lnp_file]
+        args.extend(["--pfact_files"] + files)
+        args.extend(["--labels"] + labels)
+
+        # Add output prefix
+        output_prefix = self.file_output_prefix_edit.text().strip()
+        if output_prefix:
+            args.extend(["--output", output_prefix])
+
+        # Add exclude_lnp_threshold if checkbox is checked
+        if self.file_exclude_threshold_checkbox.isChecked():
+            try:
+                threshold_value = float(self.file_exclude_threshold_edit.text())
+                args.extend(["--exclude_lnp_threshold", str(threshold_value)])
+            except ValueError:
+                QMessageBox.warning(
+                    self,
+                    "Invalid Threshold",
+                    "Please enter a valid number for the ln(P) exclusion threshold."
+                )
+                return
+
+        # Run the script
+        self.main_window._run_script("compare_pfact_files.py", args)
 
     # ===================================================================
     # DIGESTION ANALYSIS TAB
