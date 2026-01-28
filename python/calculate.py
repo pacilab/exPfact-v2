@@ -10,6 +10,10 @@ from typing import List, Dict, Tuple, Optional
 from logger import log
 from calc_dpred import calculate_dpred
 
+# Global constants for protection factor bounds
+PFACT_LOWER_BOUND = 1e-5
+PFACT_UPPER_BOUND = 16.0
+
 
 def calculate_rms(dpred: np.ndarray, dexp: np.ndarray, nj: int, weights: Optional[np.ndarray] = None) -> float:
     diff_sq = (dpred - dexp)**2
@@ -29,13 +33,16 @@ def cost_function(params: List[float], *args) -> float:
     rms = calculate_rms(dpred, dexp, len(assignments), weights)
     return rms + harmonic_score(params, harmonic_term) if harmonic_term > 0.0 else rms
 
-def do_random_search(kint: np.ndarray, search_steps: int, pfactor_filter: set, dexp: np.ndarray, time_points: np.ndarray, assignments: np.ndarray, harmonic_term: float, prolines: set, weights: Optional[np.ndarray], n_term_exclude: int = 1, seed: Optional[int] = None) -> Dict[float, List[float]]:
+def do_random_search(kint: np.ndarray, search_steps: int, pfactor_filter: set, dexp: np.ndarray, time_points: np.ndarray, assignments: np.ndarray, harmonic_term: float, prolines: set, weights: Optional[np.ndarray], n_term_exclude: int = 1, seed: Optional[int] = None, lower_bound: Optional[float] = None, upper_bound: Optional[float] = None) -> Dict[float, List[float]]:
     if seed is None and search_steps == 1: np.random.seed(42)
     elif seed is not None: np.random.seed(seed)
+    # Use provided bounds or fall back to defaults
+    pfact_lower = lower_bound if lower_bound is not None else PFACT_LOWER_BOUND
+    pfact_upper = upper_bound if upper_bound is not None else PFACT_UPPER_BOUND
     results = {}
-    log.info(f"Starting random search with {search_steps} trials")
+    log.info(f"Starting random search with {search_steps} trials (bounds: {pfact_lower} to {pfact_upper})")
     for trial in range(search_steps):
-        init = [np.random.uniform(0.01, 30.0) if (i + 1) in pfactor_filter and (i + 1) not in prolines and i != 0 else -1 for i in range(len(kint))]
+        init = [np.random.uniform(pfact_lower, pfact_upper) if (i + 1) in pfactor_filter and (i + 1) not in prolines and i != 0 else -1 for i in range(len(kint))]
         score = cost_function(init, dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude)
         results[score] = init
         if (trial + 1) % 1000 == 0: log.info(f"  Random trial {trial+1}/{search_steps}, best cost so far: {min(results.keys()):.6f}")
@@ -86,8 +93,7 @@ def fit_pfact(
         return result
     
     else:
-        # Use PyTorch backend. This version cleanly passes the torch_opts dictionary
-        # to the backend, which is responsible for parsing its own options.
+        
         from torch_backend import fit_pfact_torch
         
         return fit_pfact_torch(
