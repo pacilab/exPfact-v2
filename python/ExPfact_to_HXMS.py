@@ -121,9 +121,9 @@ def write_hxms(
         f.write("TITLE_TP    INDEX   MOD   START  END    REP  PTM_ID  TIME(Sec)       UPTAKE   ENVELOPE\n")
 
         for (title_tp, idx, mod, start, end, rep, ptm_id, time_tok, uptake_tok, env_tok) in rows:
-            f.write(f"{title_tp:<12}{idx:<8}{mod:<6}{start:<6}{end:<6}{rep:<5}{ptm_id:<7}{time_tok:<16}{uptake_tok:<9}")
+            f.write(f"{title_tp:<12}{idx:<8}{mod:<6}{start:<6}{end:<6}{rep:<5}{ptm_id:<7}{time_tok:<16}{uptake_tok:<12}")
             if env_tok:
-                f.write(env_tok)
+                f.write(f" {env_tok}")
             f.write("\n")
 
 
