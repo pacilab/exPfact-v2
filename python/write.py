@@ -11,7 +11,8 @@ Licensed under GPL-2.0
 """
 
 import numpy as np
-from typing import List
+from datetime import datetime
+from typing import Any, Dict, List, Optional
 
 
 def write_pfact(params: np.ndarray, fout_name: str) -> None:
@@ -100,3 +101,170 @@ def write_combined_replicates(files: List[str], out: str) -> None:
     print(f"Pooled std: {pooled_std:.5f}")
 
     np.savetxt(out + '.Dpred', comb, fmt='%.7g')
+
+
+def write_fitting_settings(
+    output_path: str,
+    dexp_file: Optional[str],
+    assignments_file: Optional[str],
+    sequence_file: Optional[str],
+    pfact_file: Optional[str],
+    weights_file: Optional[str],
+    temperature: Optional[float],
+    pH: Optional[float],
+    harmonic_factor: float,
+    n_term_exclude: int,
+    output_prefix: str,
+    n_rep: int,
+    n_cores: int,
+    base_dir: Optional[str],
+    random_search_steps: int,
+    perturb_std: Optional[float],
+    perturb_dist: str,
+    use_torch: bool,
+    method: str,
+    tolerance: float,
+    torch_opts: Optional[Dict[str, Any]],
+    lower_bound: Optional[float],
+    upper_bound: Optional[float],
+    default_lower_bound: float,
+    default_upper_bound: float,
+) -> None:
+    """
+    Write all fitting settings to a plain text file.
+
+    Parameters
+    ----------
+    output_path : str
+        Full path to the output settings file.
+    dexp_file : Optional[str]
+        Path to experimental uptake file.
+    assignments_file : Optional[str]
+        Path to assignments file.
+    sequence_file : Optional[str]
+        Path to sequence file.
+    pfact_file : Optional[str]
+        Path to initial protection factors file.
+    weights_file : Optional[str]
+        Path to weights file.
+    temperature : Optional[float]
+        Temperature in Kelvin.
+    pH : Optional[float]
+        pH value.
+    harmonic_factor : float
+        Harmonic penalty factor.
+    n_term_exclude : int
+        Number of N-terminal residues to exclude.
+    output_prefix : str
+        Output file prefix.
+    n_rep : int
+        Number of replicates.
+    n_cores : int
+        Number of cores for parallel processing.
+    base_dir : Optional[str]
+        Base directory for files.
+    random_search_steps : int
+        Number of random search steps (0 if not used).
+    perturb_std : Optional[float]
+        Standard deviation for perturbation.
+    perturb_dist : str
+        Distribution for perturbation ('normal' or 'uniform').
+    use_torch : bool
+        Whether PyTorch backend is used.
+    method : str
+        SciPy optimizer method.
+    tolerance : float
+        Optimizer tolerance.
+    torch_opts : Optional[Dict[str, Any]]
+        PyTorch optimizer options.
+    lower_bound : Optional[float]
+        User-specified lower bound for ln(P).
+    upper_bound : Optional[float]
+        User-specified upper bound for ln(P).
+    default_lower_bound : float
+        Default lower bound value.
+    default_upper_bound : float
+        Default upper bound value.
+    """
+    timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    separator = "=" * 80
+
+    # Determine effective bounds
+    eff_lower = lower_bound if lower_bound is not None else default_lower_bound
+    eff_upper = upper_bound if upper_bound is not None else default_upper_bound
+
+    # Determine initialization strategy
+    if pfact_file:
+        if perturb_std is not None:
+            init_strategy = "Initial pfact file with perturbation"
+        else:
+            init_strategy = "Initial pfact file"
+    elif random_search_steps > 0:
+        init_strategy = "Random search"
+    else:
+        init_strategy = "Default initialization"
+
+    with open(output_path, 'w') as f:
+        f.write(f"{separator}\n")
+        f.write("ExPfact Fitting Settings\n")
+        f.write(f"Generated: {timestamp}\n")
+        f.write(f"{separator}\n\n")
+
+        # Input Files Section
+        f.write("[INPUT FILES]\n")
+        f.write(f"Experimental uptake: {dexp_file or 'Not specified'}\n")
+        f.write(f"Assignments: {assignments_file or 'Not specified'}\n")
+        f.write(f"Sequence: {sequence_file or 'Not specified'}\n")
+        f.write(f"Initial pfact: {pfact_file or 'None'}\n")
+        f.write(f"Weights: {weights_file or 'None'}\n")
+        f.write("\n")
+
+        # General Settings Section
+        f.write("[GENERAL SETTINGS]\n")
+        f.write(f"Temperature: {temperature} K\n" if temperature else "Temperature: Not specified\n")
+        f.write(f"pH: {pH}\n" if pH else "pH: Not specified\n")
+        f.write(f"Harmonic penalty: {harmonic_factor}\n")
+        f.write(f"N-terminal exclude: {n_term_exclude}\n")
+        f.write(f"Output prefix: {output_prefix}\n")
+        f.write(f"Replicates: {n_rep}\n")
+        f.write(f"Cores: {n_cores}\n")
+        f.write(f"Base directory: {base_dir or 'Current working directory'}\n")
+        f.write("\n")
+
+        # Initialization Section
+        f.write("[INITIALIZATION]\n")
+        f.write(f"Strategy: {init_strategy}\n")
+        if random_search_steps > 0:
+            f.write(f"Random search steps: {random_search_steps}\n")
+        if pfact_file:
+            f.write(f"Initial pfact file: {pfact_file}\n")
+            if perturb_std is not None:
+                f.write(f"Perturbation std: {perturb_std}\n")
+                f.write(f"Perturbation distribution: {perturb_dist}\n")
+        f.write("\n")
+
+        # Optimizer Section
+        f.write("[OPTIMIZER]\n")
+        if use_torch:
+            f.write("Backend: pytorch\n")
+            if torch_opts:
+                f.write(f"Device: {torch_opts.get('device', 'cpu')}\n")
+                f.write(f"n_outer: {torch_opts.get('n_outer', 'default')}\n")
+                f.write(f"L: {torch_opts.get('L', 'default')}\n")
+                f.write(f"lr: {torch_opts.get('lr', 'default')}\n")
+                f.write(f"eta: {torch_opts.get('eta', 'default')}\n")
+                f.write(f"grad_clip_value: {torch_opts.get('grad_clip_value', 'default')}\n")
+                f.write(f"gamma schedule: {torch_opts.get('gamma_schedule', 'default')}\n")
+        else:
+            f.write("Backend: scipy\n")
+            f.write(f"Method: {method}\n")
+            f.write(f"Tolerance: {tolerance}\n")
+        f.write("\n")
+
+        # Bounds Section
+        f.write("[BOUNDS]\n")
+        f.write(f"Lower bound (ln P): {eff_lower}\n")
+        f.write(f"Upper bound (ln P): {eff_upper}\n")
+        f.write("\n")
+
+        f.write(f"{separator}\n")

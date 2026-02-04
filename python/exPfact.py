@@ -7,7 +7,7 @@ from calc_dpred import calculate_dpred
 from calculate import cost_function, do_random_search, fit_pfact, PFACT_LOWER_BOUND, PFACT_UPPER_BOUND
 from kint import calculate_kint_for_sequence
 from read import read_assignments, read_configuration, read_dexp, read_pfact, read_seq
-from write import write_diff, write_dpred, write_pfact
+from write import write_diff, write_dpred, write_pfact, write_fitting_settings
 from logger import log
 
 def init_worker():
@@ -127,6 +127,10 @@ def main(argv):
     else:
         opts = parser.parse_args(argv)
         config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, }
+        # Store file paths for settings export
+        config["dexp_file"] = opts.dexp
+        config["weights_file"] = opts.weights
+        config["sequence_file"] = opts.seq
         if opts.dexp:
             dexp_data, times_data = read_dexp(opts.dexp)
             config["dexp"] = dexp_data
@@ -167,6 +171,38 @@ def main(argv):
         config["torch_opts"].setdefault("device", device)
 
     assignments = read_assignments(config["assignments"])
+
+    # Write fitting settings to file before starting the fit
+    settings_file = f"{config['output']}_settings.txt"
+    write_fitting_settings(
+        output_path=settings_file,
+        dexp_file=config.get("dexp_file"),
+        assignments_file=config.get("assignments"),
+        sequence_file=config.get("sequence_file"),
+        pfact_file=config.get("pfact"),
+        weights_file=config.get("weights_file"),
+        temperature=config.get("temperature"),
+        pH=config.get("pH"),
+        harmonic_factor=config.get("harmonic_factor", 0.0),
+        n_term_exclude=config.get("n_term_exclude", 1),
+        output_prefix=config.get("output"),
+        n_rep=config.get("n_rep", 1),
+        n_cores=config.get("n_cores", 1),
+        base_dir=config.get("base"),
+        random_search_steps=config.get("random_search_steps", 0),
+        perturb_std=config.get("perturb_std"),
+        perturb_dist=config.get("perturb_dist", "normal"),
+        use_torch=config.get("use_torch", False),
+        method=config.get("method", "trust-constr"),
+        tolerance=config.get("tolerance", 1e-8),
+        torch_opts=config.get("torch_opts"),
+        lower_bound=config.get("lower_bound"),
+        upper_bound=config.get("upper_bound"),
+        default_lower_bound=PFACT_LOWER_BOUND,
+        default_upper_bound=PFACT_UPPER_BOUND,
+    )
+    log.info(f"Fitting settings written to {settings_file}")
+
     args = []
     for i in range(1, config["n_rep"] + 1):
         out_name = f"{config['output']}{i}" if config["n_rep"] > 1 else config["output"]
