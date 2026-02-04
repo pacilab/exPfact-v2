@@ -89,6 +89,13 @@ def convert_state_to_expfact(input_file, norm_method, d2o_perc=None,
     print(f"  Input (State CSV): {input_time_unit}")
     print(f"  Output (.dexp file): {output_time_unit}\n")
 
+    if norm_method == "3":
+        print("="*60)
+        print("WARNING: No normalization selected.")
+        print("Output values are raw uptake in Daltons.")
+        print("These values are NOT compatible with exPfact fitting.")
+        print("="*60 + "\n")
+
     # 2. Extract states and times
     states = sorted(df['State'].dropna().unique())
     times = df['Exposure'].dropna().unique()
@@ -155,28 +162,33 @@ def convert_state_to_expfact(input_file, norm_method, d2o_perc=None,
                 else:
                     print(f"  Warning: MaxUptake column not found, using max observed uptake")
                     max_ref = peptide_data['Uptake'].max()
-            else:
+            elif norm_method == "2":
                 # Method 2: Use empirical maximum (highest observed uptake)
                 max_ref = peptide_data['Uptake'].max()
                 if max_ref == 0 or pd.isna(max_ref):
                     max_ref = 1.0  # Avoid division by zero
+            # Method 3: no normalization needed, max_ref not used
 
-            # Normalize uptake for each timepoint
+            # Process uptake for each timepoint
             for j, t in enumerate(times):
                 time_data = peptide_data[peptide_data['Exposure'] == t]
 
                 if not time_data.empty:
                     uptake = time_data['Uptake'].iloc[0]
-                    normalized = uptake / max_ref
 
-                    # Clamp to [0, 1]
-                    normalized = min(max(normalized, 0), 1)
+                    if norm_method == "3":
+                        # No normalization: use raw uptake in Daltons
+                        output_value = uptake if not pd.isna(uptake) else 0.0
+                    else:
+                        # Methods 1 and 2: normalize and clamp to [0, 1]
+                        normalized = uptake / max_ref
+                        output_value = min(max(normalized, 0), 1)
                 else:
                     print(f"  Warning: Missing time {t} {input_time_unit} "
                           f"for peptide {sequences[i-1]} in {state}")
-                    normalized = 0.0
+                    output_value = 0.0
 
-                dexp[i][j] = normalized
+                dexp[i][j] = output_value
 
         # 6. Save .dexp file
         dexp_out = f"{basename}_{state}.dexp"
@@ -214,8 +226,8 @@ Examples:
     parser.add_argument(
         "--norm_method",
         required=True,
-        choices=["1", "2"],
-        help="Normalization method: 1 = theoretical MaxUptake; 2 = empirical maximum"
+        choices=["1", "2", "3"],
+        help="Normalization method: 1 = theoretical MaxUptake; 2 = empirical maximum; 3 = no normalization (raw Da)"
     )
 
     parser.add_argument(

@@ -41,8 +41,8 @@ def convert_time_units(time_value, from_unit, to_unit):
 def main():
     parser = argparse.ArgumentParser(description="Convert DynamX cluster file to exPfact format.")
     parser.add_argument("infile", help="Path to input CSV file (DynamX cluster export)")
-    parser.add_argument("--norm_method", required=True, choices=["1", "2"],
-                        help="Normalization method: 1 = theoretical max uptake; 2 = fully deuterated sample")
+    parser.add_argument("--norm_method", required=True, choices=["1", "2", "3"],
+                        help="Normalization method: 1 = theoretical max uptake; 2 = fully deuterated sample; 3 = no normalization (raw Da)")
     parser.add_argument("--d2o_perc", type=float, default=None,
                         help="D2O percentage (only required for norm_method=1)")
     parser.add_argument("--input_time_unit", choices=["sec", "min", "hr"], default="min",
@@ -89,6 +89,12 @@ def main():
         if d2o_perc is None:
             print("Error: --d2o_perc must be specified when using norm_method 1.")
             sys.exit(1)
+    elif norm_method == "3":
+        print("\n" + "="*60)
+        print("WARNING: No normalization selected.")
+        print("Output values are raw uptake in Daltons (Dt - Control).")
+        print("These values are NOT compatible with exPfact fitting.")
+        print("="*60 + "\n")
     elif norm_method == "2":
         back_exs = []
         peptides = set(alldata['Sequence'])
@@ -131,6 +137,7 @@ def main():
                 f.write(f"{i+1} {int(start)} {int(end)} {sequences[i]}\n")
 
         # For method 2, exclude last timepoint from output (it's used only as reference)
+        # For methods 1 and 3, include all timepoints
         output_times = times[:-1] if norm_method == "2" else times
 
         dexp = np.zeros((len(peptides)+1, len(output_times)))
@@ -144,26 +151,33 @@ def main():
 
             if norm_method == "1":
                 maxUptake = d2o_perc / 100 * sub['MaxUptake'].iloc[0]
-            else:
+            elif norm_method == "2":
                 fd = sub[sub['Time'] == times[-1]]['Dt'].mean(skipna=True)
                 if not np.isnan(fd):
                     maxUptake = fd
                 else:
                     maxUptake = back_ex_perc / 100 * sub['MaxUptake'].iloc[0]
+            # Method 3: no normalization, maxUptake not needed
 
             for j, t in enumerate(output_times):
                 data_t = sub[sub['Time'] == t]
                 if not data_t.empty:
                     if norm_method == "1":
                         dt = (data_t['Dt'].mean() - control) / maxUptake
-                    else:
+                    elif norm_method == "2":
                         dt = (data_t['Dt'] - control) / (maxUptake - control)
                         dt = dt.mean()
+                    else:  # Method 3: no normalization
+                        dt = data_t['Dt'].mean() - control
                 else:
                     print(f"  Missing time {t} {input_time_unit} for peptide {sequences[i-1]} in {state}")
                     dt = np.nan
 
-                dt = min(max(dt, 0), 1) if not np.isnan(dt) else 0
+                # Only clamp to [0,1] for normalized methods
+                if norm_method in ["1", "2"]:
+                    dt = min(max(dt, 0), 1) if not np.isnan(dt) else 0
+                else:  # Method 3: keep raw value, just handle NaN
+                    dt = dt if not np.isnan(dt) else 0
                 dexp[i][j] = dt
 
         dexp_out = f"{basename}_{state}.dexp"

@@ -101,7 +101,7 @@ class UtilitiesTab(QWidget):
         form.addRow("Output Time Unit (.dexp):", output_time_layout)
 
         self.dnyx_norm_method_combo = QComboBox()
-        self.dnyx_norm_method_combo.addItems(["1: Theoretical MaxUptake", "2: Fully Deuterated Sample"])
+        self.dnyx_norm_method_combo.addItems(["1: Theoretical MaxUptake", "2: Fully Deuterated Sample", "3: No Normalization"])
         form.addRow("Normalization Method:", self.dnyx_norm_method_combo)
 
         self.dnyx_d2o_perc_label = QLabel("D2O Percentage (0-100):")
@@ -357,6 +357,21 @@ class UtilitiesTab(QWidget):
 
     # --- Script Execution Methods ---
     def _run_process_dnyx(self):
+        # Show warning if "No Normalization" is selected
+        if self.dnyx_norm_method_combo.currentIndex() == 2:
+            reply = QMessageBox.warning(
+                self,
+                "No Normalization Warning",
+                "You have selected 'No Normalization'.\n\n"
+                "Output values will be raw uptake in Daltons (not 0-1 scale).\n"
+                "These values are NOT compatible with exPfact fitting.\n\n"
+                "Do you want to continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
+            )
+            if reply == QMessageBox.StandardButton.No:
+                return
+
         args = [self.dnyx_csv_edit.text(), "--norm_method", self.dnyx_norm_method_combo.currentText().split(':')[0]]
         if self.dnyx_norm_method_combo.currentIndex() == 0:
             args.extend(["--d2o_perc", str(self.dnyx_d2o_perc_spin.value())])
@@ -516,7 +531,7 @@ class UtilitiesTab(QWidget):
 
         # Normalization method
         self.state_norm_method_combo = QComboBox()
-        self.state_norm_method_combo.addItems(["1: Theoretical MaxUptake", "2: Empirical Maximum"])
+        self.state_norm_method_combo.addItems(["1: Theoretical MaxUptake", "2: Empirical Maximum", "3: No Normalization"])
         form.addRow("Normalization Method:", self.state_norm_method_combo)
 
         # D2O percentage (only for method 1)
@@ -544,9 +559,23 @@ class UtilitiesTab(QWidget):
         input_file = self.state_to_expfact_input_edit.text()
 
         if not input_file:
-            from PyQt6.QtWidgets import QMessageBox
             QMessageBox.warning(self, "Missing Input", "Please select an input state CSV file.")
             return
+
+        # Show warning if "No Normalization" is selected
+        if self.state_norm_method_combo.currentIndex() == 2:
+            reply = QMessageBox.warning(
+                self,
+                "No Normalization Warning",
+                "You have selected 'No Normalization'.\n\n"
+                "Output values will be raw uptake in Daltons (not 0-1 scale).\n"
+                "These values are NOT compatible with exPfact fitting.\n\n"
+                "Do you want to continue?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No
+            )
+            if reply == QMessageBox.StandardButton.No:
+                return
 
         args = [input_file, "--norm_method", self.state_norm_method_combo.currentText().split(':')[0]]
 
