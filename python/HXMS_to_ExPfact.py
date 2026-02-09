@@ -211,7 +211,7 @@ def write_meta_data_file(hxms_data: HxmsData, output_prefix: str):
         f.write(f"D2O_SATURATION: {hxms_data.metadata['saturation']}\n")
     print(f"Generated {meta_file_path}")
 
-def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_threshold: float = 0.80, n_term_exclude: int = 1):
+def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_threshold: float = 0.80, n_term_exclude: int = 1, norm_method: str = "theoretical"):
     ass_file_path = f"{output_prefix}.ass"
     dexp_file_path = f"{output_prefix}.dexp"
     envelope_file_path = f"{output_prefix}.envelope"
@@ -229,6 +229,7 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
 
     logger.info(f"Converting HXMS absolute deuteron counts to ExPfact fractional uptake (0-1)")
     logger.info(f"Using n_term_exclude = {n_term_exclude}")
+    logger.info(f"Normalization method: {norm_method}")
 
     # ---- Build peptide index, collect times, calculate n_exchangeable
     peptide_id_to_index = {}
@@ -254,12 +255,35 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
             all_times.add(tp['time'])  # already inf->9999999, NaN times skipped
 
     sorted_times = sorted(all_times)
+    final_timepoint = sorted_times[-1] if sorted_times else None
 
     # Log n_exchangeable statistics
     n_exch_values = list(peptide_n_exchangeable.values())
     if n_exch_values:
         logger.info(f"Calculated n_exchangeable for {len(n_exch_values)} unique peptides:")
         logger.info(f"  Min: {min(n_exch_values)}, Max: {max(n_exch_values)}, Mean: {np.mean(n_exch_values):.1f}")
+
+    # For empirical normalization: find uptake at final timepoint for each peptide
+    peptide_final_uptake = {}  # peptide_id -> uptake at final timepoint
+    if norm_method == "empirical" and final_timepoint is not None:
+        for peptide_id, timepoints in hxms_data.peptides[protein][state].items():
+            # Find the uptake at the final timepoint for this peptide
+            for tp in timepoints:
+                if tp['time'] == final_timepoint:
+                    uptake_absolute = tp['uptake']
+                    if not np.isnan(uptake_absolute) and uptake_absolute > 0:
+                        peptide_final_uptake[peptide_id] = uptake_absolute
+                    break
+
+        # Log empirical normalization info
+        n_with_final = len(peptide_final_uptake)
+        n_total = len(peptide_id_to_index)
+        if n_with_final < n_total:
+            logger.warning(f"Empirical normalization: {n_total - n_with_final} peptides missing valid data at final timepoint ({final_timepoint:.1f}s)")
+            logger.warning("These peptides will fall back to theoretical normalization")
+        if peptide_final_uptake:
+            final_values = list(peptide_final_uptake.values())
+            logger.info(f"Final timepoint uptake values: Min: {min(final_values):.2f}, Max: {max(final_values):.2f}, Mean: {np.mean(final_values):.2f}")
 
     # ---- Fill matrices (rows: time, cols: peptide columns in peptide_id_to_index order)
     nT, nP = len(sorted_times), len(unique_peptides_info)
@@ -277,10 +301,18 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
             uptake_absolute = tp['uptake']
 
             # Convert absolute deuteron count to fractional (0-1)
-            if n_exch > 0 and not np.isnan(uptake_absolute):
-                uptake_fractional = uptake_absolute / n_exch
+            if not np.isnan(uptake_absolute):
+                if norm_method == "empirical" and peptide_id in peptide_final_uptake:
+                    # Empirical: divide by uptake at final timepoint
+                    uptake_fractional = uptake_absolute / peptide_final_uptake[peptide_id]
+                elif n_exch > 0:
+                    # Theoretical: divide by number of exchangeable amides
+                    uptake_fractional = uptake_absolute / n_exch
+                else:
+                    # Fallback: keep as-is if n_exch is 0
+                    uptake_fractional = uptake_absolute
             else:
-                uptake_fractional = uptake_absolute  # Keep as-is if n_exch is 0 or uptake is NaN
+                uptake_fractional = uptake_absolute  # Keep NaN as-is
 
             uptake_matrix[i, j] = uptake_fractional
             env = tp.get('envelope', "")
@@ -339,6 +371,8 @@ def main():
                         help="Minimum fraction of peptide columns present to keep a time row (default: 0.00) no filtering.")
     parser.add_argument("--n-term-exclude", type=int, default=1,
                         help="Number of N-terminal residues to exclude from each peptide (default: 1)")
+    parser.add_argument("--norm-method", type=str, choices=["theoretical", "empirical"], default="theoretical",
+                        help="Normalization method: 'theoretical' divides by n_exchangeable, 'empirical' divides by uptake at final timepoint (default: theoretical)")
     args = parser.parse_args()
 
     if not os.path.exists(args.hxms_file):
@@ -350,7 +384,8 @@ def main():
     write_meta_data_file(hxms_data, args.output_prefix)
     write_ass_and_dexp_files(hxms_data, args.output_prefix,
                              coverage_threshold=args.coverage_threshold,
-                             n_term_exclude=args.n_term_exclude)
+                             n_term_exclude=args.n_term_exclude,
+                             norm_method=args.norm_method)
 
 if __name__ == "__main__":
     main()

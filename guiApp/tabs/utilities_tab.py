@@ -756,6 +756,15 @@ class UtilitiesTab(QWidget):
         self.expfact_coverage_spin.setToolTip("Minimum fraction of peptide columns present to keep a time row (0.00 = no filtering)")
         hxms_form.addRow("Coverage Threshold:", self.expfact_coverage_spin)
 
+        # Normalization method
+        self.expfact_norm_method_combo = QComboBox()
+        self.expfact_norm_method_combo.addItems(["theoretical", "empirical"])
+        self.expfact_norm_method_combo.setToolTip(
+            "Theoretical: fractional = absolute / n_exchangeable\n"
+            "Empirical: fractional = absolute / max_uptake_at_final_timepoint"
+        )
+        hxms_form.addRow("Normalization Method:", self.expfact_norm_method_combo)
+
         hxms_to_expfact_layout.addLayout(hxms_form)
         layout.addWidget(self.hxms_to_expfact_widget)
 
@@ -867,5 +876,8 @@ class UtilitiesTab(QWidget):
 
         # Coverage threshold
         args.extend(["--coverage-threshold", str(self.expfact_coverage_spin.value())])
+
+        # Normalization method
+        args.extend(["--norm-method", self.expfact_norm_method_combo.currentText()])
 
         self.main_window._run_script("HXMS_to_ExPfact.py", args)
