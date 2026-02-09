@@ -6,7 +6,7 @@ import torch
 from calc_dpred import calculate_dpred
 from calculate import cost_function, do_random_search, fit_pfact, PFACT_LOWER_BOUND, PFACT_UPPER_BOUND
 from kint import calculate_kint_for_sequence
-from read import read_assignments, read_configuration, read_dexp, read_pfact, read_seq
+from read import read_assignments, read_configuration, read_dexp, read_pfact, read_seq, filter_peptides
 from write import write_diff, write_dpred, write_pfact, write_fitting_settings
 from logger import log
 
@@ -80,7 +80,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     else:
         assignment_arg = assignments
     pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, use_torch=use_torch, torch_opts=torch_opts, method=method, n_term_exclude=n_term_exclude)
-    write_pfact(pfit.x, output_file)
+    write_pfact(output_file, pfit.x)
     dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments, n_term_exclude)
     write_dpred(output_file, dpred_numpy, time_points)
     write_diff(output_file, dpred_numpy, dexp)
@@ -118,6 +118,7 @@ def main(argv):
     parser.add_argument("--perturb-dist", type=str, choices=["normal", "uniform"], default="normal", help="Distribution for perturbation: 'normal' (Gaussian) or 'uniform' (default=normal)")
     parser.add_argument("--lower-bound", type=float, default=None, help="Lower bound for protection factors (default: 1e-5)")
     parser.add_argument("--upper-bound", type=float, default=None, help="Upper bound for protection factors (default: 16.0)")
+    parser.add_argument("--exclude", type=str, default=None, help="Comma-separated list of 1-based peptide indices to exclude (e.g., '1,5,12')")
 
 
     if len(argv) > 0 and argv[0].endswith(".json"):
@@ -126,7 +127,7 @@ def main(argv):
         opts = None
     else:
         opts = parser.parse_args(argv)
-        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, }
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, }
         # Store file paths for settings export
         config["dexp_file"] = opts.dexp
         config["weights_file"] = opts.weights
@@ -157,6 +158,7 @@ def main(argv):
         config.setdefault("perturb_dist", "normal")
         config.setdefault("lower_bound", None)
         config.setdefault("upper_bound", None)
+        config.setdefault("exclude", None)
 
 
     if config["use_torch"]:
@@ -171,6 +173,31 @@ def main(argv):
         config["torch_opts"].setdefault("device", device)
 
     assignments = read_assignments(config["assignments"])
+
+    # Apply peptide exclusion filter if specified
+    excluded_peptides = []
+    if config.get("exclude"):
+        try:
+            exclude_indices = [int(x.strip()) for x in config["exclude"].split(",")]
+        except ValueError as e:
+            log.error(f"Invalid --exclude format: {config['exclude']}")
+            raise ValueError(f"Invalid --exclude format: {e}")
+
+        original_count = len(assignments)
+        config["dexp"], assignments, config["weights"], excluded_peptides = filter_peptides(
+            config["dexp"], assignments, exclude_indices, config.get("weights")
+        )
+
+        if excluded_peptides:
+            log.info(f"Excluded {len(excluded_peptides)} peptides: {excluded_peptides}")
+            log.info(f"Peptides remaining: {len(assignments)} (was {original_count})")
+
+        not_found = set(exclude_indices) - set(excluded_peptides)
+        if not_found:
+            log.warning(f"Exclude indices not found in assignments: {sorted(not_found)}")
+
+        if len(assignments) == 0:
+            raise ValueError("All peptides were excluded - no data remaining")
 
     # Write fitting settings to file before starting the fit
     settings_file = f"{config['output']}_settings.txt"
@@ -200,6 +227,7 @@ def main(argv):
         upper_bound=config.get("upper_bound"),
         default_lower_bound=PFACT_LOWER_BOUND,
         default_upper_bound=PFACT_UPPER_BOUND,
+        excluded_peptides=excluded_peptides,
     )
     log.info(f"Fitting settings written to {settings_file}")
 

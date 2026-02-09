@@ -151,6 +151,45 @@ def read_dexp(dexp_file: Union[str, Path]) -> Tuple[np.ndarray, np.ndarray]:
     return np.array(uptake_data).T, np.array(time_data, dtype=float)
 
 
+def filter_peptides(
+    dexp: np.ndarray,
+    assignments: np.ndarray,
+    exclude_indices: List[int],
+    weights: np.ndarray = None
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, List[int]]:
+    """
+    Filter out specified peptides from dexp, assignments, and optionally weights.
+
+    Parameters
+    ----------
+    dexp : np.ndarray
+        Experimental uptake matrix [peptides x timepoints].
+    assignments : np.ndarray
+        2D array of assignments [index, start, end].
+    exclude_indices : List[int]
+        1-based peptide indices to exclude (matching first column of assignments).
+    weights : np.ndarray, optional
+        Weights matrix with same shape as dexp.
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray, np.ndarray, List[int]]
+        Filtered dexp, assignments, weights (or None), and list of excluded indices that were found.
+    """
+    if not exclude_indices:
+        return dexp, assignments, weights, []
+
+    exclude_set = set(exclude_indices)
+    keep_mask = np.array([int(ass[0]) not in exclude_set for ass in assignments])
+    found_indices = [int(ass[0]) for ass in assignments if int(ass[0]) in exclude_set]
+
+    filtered_dexp = dexp[keep_mask]
+    filtered_assignments = assignments[keep_mask]
+    filtered_weights = weights[keep_mask] if weights is not None else None
+
+    return filtered_dexp, filtered_assignments, filtered_weights, found_indices
+
+
 def read_configuration(config_file: Union[str, Path]) -> Dict[str, Any]:
     """
     Reads a JSON config file and loads associated data files.

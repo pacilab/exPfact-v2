@@ -15,18 +15,23 @@ from datetime import datetime
 from typing import Any, Dict, List, Optional
 
 
-def write_pfact(params: np.ndarray, fout_name: str) -> None:
+def write_pfact(fout_name: str, params: np.ndarray) -> None:
     """
     Write protection factor array to a .pfact file.
 
     Parameters
     ----------
-    params : np.ndarray
-        Array of ln(P) values.
     fout_name : str
         Output filename prefix (no extension).
+    params : np.ndarray
+        Array of ln(P) values.
     """
-    with open(fout_name + '.pfact', 'w') as f:
+    # Ensure fout_name is a string and handle potential double extension
+    base_name = str(fout_name)
+    if base_name.endswith('.pfact'):
+        base_name = base_name[:-6]
+    
+    with open(base_name + '.pfact', 'w') as f:
         for i, value in enumerate(params):
             f.write(f"{i + 1} {value}\n")
 
@@ -129,6 +134,7 @@ def write_fitting_settings(
     upper_bound: Optional[float],
     default_lower_bound: float,
     default_upper_bound: float,
+    excluded_peptides: Optional[List[int]] = None,
 ) -> None:
     """
     Write all fitting settings to a plain text file.
@@ -185,6 +191,8 @@ def write_fitting_settings(
         Default lower bound value.
     default_upper_bound : float
         Default upper bound value.
+    excluded_peptides : Optional[List[int]]
+        List of excluded peptide indices (1-based).
     """
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     separator = "=" * 80
@@ -229,6 +237,9 @@ def write_fitting_settings(
         f.write(f"Replicates: {n_rep}\n")
         f.write(f"Cores: {n_cores}\n")
         f.write(f"Base directory: {base_dir or 'Current working directory'}\n")
+        if excluded_peptides:
+            f.write(f"Excluded peptides: {excluded_peptides}\n")
+            f.write(f"Number excluded: {len(excluded_peptides)}\n")
         f.write("\n")
 
         # Initialization Section

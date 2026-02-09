@@ -25,6 +25,7 @@ class ExpfactTab(QWidget):
     def __init__(self, main_window):
         super().__init__()
         self.main_window = main_window
+        self.excluded_peptide_indices: list[int] = []  # Peptide indices to exclude
         self._setup_ui()
 
     def _setup_ui(self):
@@ -113,6 +114,14 @@ class ExpfactTab(QWidget):
         n_term_layout.addWidget(self.n_term_exclude_1_radio)
         n_term_layout.addWidget(self.n_term_exclude_2_radio)
         form.addRow("N-terminal Exclusion (--n-term-exclude):", n_term_layout)
+
+        # Peptide exclusion button and status label
+        self.peptide_exclusion_btn = QPushButton("Select Peptides to Exclude...")
+        self.peptide_exclusion_btn.clicked.connect(self._open_peptide_exclusion_dialog)
+        form.addRow("Peptide Exclusion:", self.peptide_exclusion_btn)
+
+        self.peptide_exclusion_label = QLabel("All peptides are included by default.")
+        form.addRow("", self.peptide_exclusion_label)
 
         return group
 
@@ -387,6 +396,76 @@ class ExpfactTab(QWidget):
         form.addRow("Transition Steps:", self.torch_gamma_h_trans)
         return box
 
+    def _open_peptide_exclusion_dialog(self):
+        """Open dialog to select peptides to exclude from fitting."""
+        import sys
+        from pathlib import Path
+
+        # Add python directory to path for imports
+        python_dir = Path(__file__).parent.parent.parent / "python"
+        if str(python_dir) not in sys.path:
+            sys.path.insert(0, str(python_dir))
+
+        from read import read_assignments, read_seq
+        from widgets.peptide_exclusion_dialog import PeptideExclusionDialog
+        from PyQt6.QtWidgets import QDialog
+
+        # Check if assignments file is specified
+        ass_file = self.expfact_ass_edit.text().strip()
+        if not ass_file:
+            QMessageBox.warning(
+                self,
+                "No Assignments File",
+                "Please select an assignments file first."
+            )
+            return
+
+        # Read assignments file
+        try:
+            assignments = read_assignments(ass_file)
+        except Exception as e:
+            QMessageBox.warning(
+                self,
+                "Error Reading Assignments",
+                f"Could not read assignments file:\n{e}"
+            )
+            return
+
+        # Read sequence file (optional, for displaying peptide sequences)
+        sequence = None
+        seq_file = self.expfact_seq_edit.text().strip()
+        if seq_file:
+            try:
+                sequence = read_seq(seq_file)
+            except Exception:
+                pass  # Continue without sequence display
+
+        # Convert assignments to list of tuples (index, start, end)
+        peptides = [(int(a[0]), int(a[1]), int(a[2])) for a in assignments]
+
+        # Open dialog
+        dialog = PeptideExclusionDialog(peptides, sequence, self)
+        dialog.set_excluded(self.excluded_peptide_indices)  # Restore previous selection
+
+        if dialog.exec() == QDialog.DialogCode.Accepted:
+            self.excluded_peptide_indices = dialog.get_excluded_indices()
+            self._update_exclusion_label()
+
+    def _update_exclusion_label(self):
+        """Update the label showing current peptide exclusion status."""
+        if self.excluded_peptide_indices:
+            count = len(self.excluded_peptide_indices)
+            # Show first few indices, truncate if too many
+            if count <= 5:
+                indices_str = ", ".join(str(i) for i in self.excluded_peptide_indices)
+            else:
+                indices_str = ", ".join(str(i) for i in self.excluded_peptide_indices[:5]) + "..."
+            self.peptide_exclusion_label.setText(
+                f"Excluding {count} peptide(s): [{indices_str}]"
+            )
+        else:
+            self.peptide_exclusion_label.setText("All peptides included")
+
     def _run_expfact_fitting(self):
         """Gathers settings and tells the main window to run the script."""
         if not all([self.expfact_dexp_edit.text(), self.expfact_ass_edit.text(), self.expfact_seq_edit.text(), self.expfact_out_edit.text()]):
@@ -417,6 +496,11 @@ class ExpfactTab(QWidget):
 
         if self.expfact_rand_cb.isChecked():
             args.extend(["--rand", str(self.expfact_rand_spin.value())])
+
+        # Add excluded peptides if any
+        if self.excluded_peptide_indices:
+            exclude_str = ",".join(str(i) for i in self.excluded_peptide_indices)
+            args.extend(["--exclude", exclude_str])
 
         if self.scipy_radio.isChecked():
             args.extend(["--method", self.scipy_method_combo.currentText()])
