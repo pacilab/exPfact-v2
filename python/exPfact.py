@@ -6,7 +6,7 @@ import torch
 from calc_dpred import calculate_dpred
 from calculate import cost_function, do_random_search, fit_pfact, PFACT_LOWER_BOUND, PFACT_UPPER_BOUND
 from kint import calculate_kint_for_sequence
-from read import read_assignments, read_configuration, read_dexp, read_pfact, read_seq, filter_peptides
+from read import read_assignments, read_configuration, read_dexp, read_fitting_settings, read_pfact, read_seq, filter_peptides
 from write import write_diff, write_dpred, write_pfact, write_fitting_settings
 from logger import log
 
@@ -125,6 +125,22 @@ def main(argv):
         with open(argv[0], 'r') as f:
             config = json.load(f)
         opts = None
+    elif len(argv) > 0 and argv[0].endswith("_settings.txt"):
+        config = read_fitting_settings(argv[0])
+        opts = None
+        # Load data files from the parsed paths (same pattern as CLI mode)
+        if config.get("dexp_file"):
+            dexp_data, times_data = read_dexp(config["dexp_file"])
+            config["dexp"] = dexp_data
+            config["times"] = times_data
+        if config.get("weights_file"):
+            config["weights"] = read_dexp(config["weights_file"])[0]
+        else:
+            config["weights"] = None
+        if config.get("sequence_file"):
+            config["sequence"] = read_seq(config["sequence_file"])
+            config["res1"] = 1
+            config["resn"] = len(config["sequence"])
     else:
         opts = parser.parse_args(argv)
         config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, }
@@ -191,6 +207,20 @@ def main(argv):
         if excluded_peptides:
             log.info(f"Excluded {len(excluded_peptides)} peptides: {excluded_peptides}")
             log.info(f"Peptides remaining: {len(assignments)} (was {original_count})")
+
+            # Save filtered dexp and assignments to disk
+            numbers_str = "_".join(str(x) for x in sorted(excluded_peptides))
+            filtered_dexp_file = f"{config['output']}_filteredPeptide_{numbers_str}.dexp"
+            filtered_output = np.vstack([config["times"], config["dexp"]])
+            np.savetxt(filtered_dexp_file, filtered_output.T, fmt='%.5f')
+            log.info(f"Filtered dexp saved to {filtered_dexp_file}")
+
+            # Save filtered assignments with sequential renumbering
+            filtered_ass_file = f"{config['output']}_filteredPeptide_{numbers_str}.ass"
+            with open(filtered_ass_file, 'w') as f:
+                for i, row in enumerate(assignments):
+                    f.write(f"{i + 1} {row[1]} {row[2]}\n")
+            log.info(f"Filtered assignments saved to {filtered_ass_file}")
 
         not_found = set(exclude_indices) - set(excluded_peptides)
         if not_found:

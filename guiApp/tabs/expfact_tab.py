@@ -11,7 +11,7 @@ import json
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox,
-    QGroupBox, QRadioButton, QMessageBox
+    QGroupBox, QRadioButton, QMessageBox, QFileDialog
 )
 from PyQt6.QtCore import pyqtSignal
 from settings_manager import settings
@@ -52,6 +52,11 @@ class ExpfactTab(QWidget):
         """Creates the 'Input Files' group box."""
         group = QGroupBox("Input Files")
         form = QFormLayout(group)
+
+        load_settings_btn = QPushButton("Load Settings File...")
+        load_settings_btn.clicked.connect(self._load_settings_file)
+        form.addRow(load_settings_btn)
+
         self.expfact_dexp_edit = QLineEdit()
         self.expfact_ass_edit = QLineEdit()
         self.expfact_seq_edit = QLineEdit()
@@ -465,6 +470,127 @@ class ExpfactTab(QWidget):
             )
         else:
             self.peptide_exclusion_label.setText("All peptides included")
+
+    def _load_settings_file(self):
+        """Open a file dialog to load a _settings.txt file and populate the form."""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Load Settings File", "",
+            "Settings Files (*_settings.txt);;All Files (*)"
+        )
+        if not file_path:
+            return
+
+        import sys
+        from pathlib import Path
+
+        python_dir = Path(__file__).parent.parent.parent / "python"
+        if str(python_dir) not in sys.path:
+            sys.path.insert(0, str(python_dir))
+
+        from read import read_fitting_settings
+
+        try:
+            config = read_fitting_settings(file_path)
+        except Exception as e:
+            QMessageBox.warning(
+                self, "Error Loading Settings",
+                f"Could not parse settings file:\n{e}"
+            )
+            return
+
+        self._populate_from_config(config)
+
+        # Notify user about fields not represented in the GUI
+        if config.get("weights_file"):
+            QMessageBox.information(
+                self, "Note",
+                f"The settings file references a weights file:\n"
+                f"{config['weights_file']}\n\n"
+                "This field is not part of the GUI form and was skipped."
+            )
+
+    def _populate_from_config(self, config):
+        """Populate all form widgets from a config dict returned by read_fitting_settings()."""
+        # --- Input files ---
+        if config.get("dexp_file"):
+            self.expfact_dexp_edit.setText(config["dexp_file"])
+        if config.get("assignments"):
+            self.expfact_ass_edit.setText(config["assignments"])
+        if config.get("sequence_file"):
+            self.expfact_seq_edit.setText(config["sequence_file"])
+
+        # --- General settings ---
+        if config.get("output"):
+            self.expfact_out_edit.setText(config["output"])
+        if config.get("temperature") is not None:
+            self.expfact_temp_spin.setValue(config["temperature"])
+        if config.get("pH") is not None:
+            self.expfact_ph_spin.setValue(config["pH"])
+        if config.get("harmonic_factor") is not None:
+            self.expfact_penalty_spin.setValue(config["harmonic_factor"])
+        if config.get("n_rep") is not None:
+            self.expfact_rep_spin.setValue(config["n_rep"])
+        if config.get("n_cores") is not None:
+            self.expfact_ncores_spin.setValue(config["n_cores"])
+
+        # N-terminal exclusion
+        n_term = config.get("n_term_exclude", 1)
+        if n_term == 2:
+            self.n_term_exclude_2_radio.setChecked(True)
+        else:
+            self.n_term_exclude_1_radio.setChecked(True)
+
+        # Excluded peptides
+        exclude_str = config.get("exclude")
+        if exclude_str:
+            self.excluded_peptide_indices = [int(x) for x in exclude_str.split(",")]
+            self._update_exclusion_label()
+        else:
+            self.excluded_peptide_indices = []
+            self._update_exclusion_label()
+
+        # --- Initialization (mutual exclusion: reset both first) ---
+        self.expfact_pfact_cb.setChecked(False)
+        self.expfact_rand_cb.setChecked(False)
+
+        pfact_file = config.get("pfact")
+        rand_steps = config.get("random_search_steps", 0)
+
+        if pfact_file:
+            self.expfact_pfact_cb.setChecked(True)
+            self.expfact_pfact_edit.setText(pfact_file)
+            # Perturbation
+            if config.get("perturb_std") is not None:
+                self.expfact_perturb_cb.setChecked(True)
+                self.expfact_perturb_std_spin.setValue(config["perturb_std"])
+                if config.get("perturb_dist"):
+                    self.expfact_perturb_dist_combo.setCurrentText(config["perturb_dist"])
+            else:
+                self.expfact_perturb_cb.setChecked(False)
+        elif rand_steps > 0:
+            self.expfact_rand_cb.setChecked(True)
+            self.expfact_rand_spin.setValue(rand_steps)
+
+        # --- Optimizer backend ---
+        if config.get("use_torch"):
+            self.torch_radio.setChecked(True)
+            torch_opts = config.get("torch_opts", {})
+            if "n_outer" in torch_opts:
+                self.torch_n_outer_spin.setValue(int(torch_opts["n_outer"]))
+            if "L" in torch_opts:
+                self.torch_L_spin.setValue(int(torch_opts["L"]))
+            if "lr" in torch_opts:
+                self.torch_lr_spin.setValue(float(torch_opts["lr"]))
+            if "eta" in torch_opts:
+                self.torch_eta_spin.setValue(float(torch_opts["eta"]))
+            if "grad_clip_value" in torch_opts:
+                self.torch_clip_spin.setValue(float(torch_opts["grad_clip_value"]))
+        else:
+            self.scipy_radio.setChecked(True)
+            if config.get("method"):
+                self.scipy_method_combo.setCurrentText(config["method"])
+            if config.get("tolerance") is not None:
+                self.expfact_tol_spin.setValue(config["tolerance"])
 
     def _run_expfact_fitting(self):
         """Gathers settings and tells the main window to run the script."""
