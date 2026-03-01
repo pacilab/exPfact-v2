@@ -71,18 +71,22 @@ def write_diff(outfile: str, dpred: np.ndarray, dexp: np.ndarray) -> None:
     """
     Write per-peptide RMS difference between prediction and experiment.
 
+    NaN values in *dexp* (missing measurements) are skipped so that
+    only observed time points contribute to each peptide's error.
+
     Parameters
     ----------
     outfile : str
         Output file prefix.
     dpred : np.ndarray
-        Predicted uptake array.
+        Predicted uptake array (peptides × timepoints).
     dexp : np.ndarray
-        Experimental uptake array.
+        Experimental uptake array (peptides × timepoints).  May contain
+        NaN for unmeasured peptide/time-point combinations.
     """
     with open(outfile + '.diff', 'w') as f:
         for i, (pred, exp) in enumerate(zip(dpred, dexp)):
-            cost = np.mean((pred - exp) ** 2)
+            cost = np.nanmean((pred - exp) ** 2)
             f.write(f"{i + 1} {cost:.8e}\n")
 
 
@@ -135,6 +139,8 @@ def write_fitting_settings(
     default_lower_bound: float,
     default_upper_bound: float,
     excluded_peptides: Optional[List[int]] = None,
+    interpolate: bool = False,
+    kinetic_fill: bool = False,
 ) -> None:
     """
     Write all fitting settings to a plain text file.
@@ -193,6 +199,10 @@ def write_fitting_settings(
         Default upper bound value.
     excluded_peptides : Optional[List[int]]
         List of excluded peptide indices (1-based).
+    interpolate : bool
+        Whether PCHIP interpolation was applied to fill NaN values.
+    kinetic_fill : bool
+        Whether 1-phase kinetic filling was applied to fill NaN values.
     """
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     separator = "=" * 80
@@ -237,6 +247,8 @@ def write_fitting_settings(
         f.write(f"Replicates: {n_rep}\n")
         f.write(f"Cores: {n_cores}\n")
         f.write(f"Base directory: {base_dir or 'Current working directory'}\n")
+        f.write(f"PCHIP interpolation: {'Yes' if interpolate else 'No'}\n")
+        f.write(f"Kinetic fill (1-phase): {'Yes' if kinetic_fill else 'No'}\n")
         if excluded_peptides:
             f.write(f"Excluded peptides: {excluded_peptides}\n")
             f.write(f"Number excluded: {len(excluded_peptides)}\n")

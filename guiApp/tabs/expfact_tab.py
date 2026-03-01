@@ -8,13 +8,474 @@ input files, setting general parameters, and configuring the optimization backen
 """
 import os
 import json
+from pathlib import Path
+import numpy as np
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox,
-    QGroupBox, QRadioButton, QMessageBox, QFileDialog
+    QGroupBox, QRadioButton, QMessageBox, QFileDialog, QDialog,
+    QTableWidget, QTableWidgetItem, QHeaderView, QDialogButtonBox,
+    QAbstractItemView, QStyledItemDelegate, QStyle
 )
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import pyqtSignal, Qt
+from PyQt6.QtGui import QColor, QBrush, QPalette
 from settings_manager import settings
+
+
+class _DexpCellDelegate(QStyledItemDelegate):
+    """Force-paint per-cell background colors.
+
+    Some app-wide Qt stylesheets (e.g. qdarktheme) override item view
+    background painting, which can hide QTableWidgetItem backgrounds.
+    This delegate explicitly fills the cell background using the
+    BackgroundRole brush.
+    """
+
+    def paint(self, painter, option, index):  # type: ignore[override]
+        bg = index.data(Qt.ItemDataRole.BackgroundRole)
+        if isinstance(bg, QBrush):
+            painter.save()
+            painter.fillRect(option.rect, bg)
+            painter.restore()
+
+            text = index.data(Qt.ItemDataRole.DisplayRole)
+            if text is None:
+                text = ""
+
+            painter.save()
+            if option.state & QStyle.StateFlag.State_Selected:
+                painter.setPen(option.palette.color(QPalette.ColorRole.HighlightedText))
+            else:
+                painter.setPen(option.palette.color(QPalette.ColorRole.Text))
+            rect = option.rect.adjusted(4, 0, -4, 0)
+            painter.drawText(rect, Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft, str(text))
+            painter.restore()
+            return
+
+        super().paint(painter, option, index)
+
+
+class DexpFillDialog(QDialog):
+    """Spreadsheet-like dialog for inspecting and filling missing dexp values."""
+
+    def __init__(
+        self,
+        *,
+        dexp: np.ndarray,
+        times: np.ndarray,
+        source_path: str,
+        output_dir: str,
+        seq_file: str = "",
+        ass_file: str = "",
+        temperature: float = 300.0,
+        pH: float = 7.0,
+        parent: QWidget | None = None,
+    ):
+        super().__init__(parent)
+        self.setWindowTitle("Dexp Viewer / NaN Filling")
+        self.resize(1000, 650)
+
+        self._source_path = source_path
+        self._output_dir = output_dir
+        self._init_seq_file = seq_file
+        self._init_ass_file = ass_file
+        self._init_temperature = temperature
+        self._init_pH = pH
+
+        # Data are peptide x timepoint
+        self._times = np.asarray(times, dtype=float)
+        self._original = np.asarray(dexp, dtype=float)
+        self._current = self._original.copy()
+
+        self._orig_nan_mask = np.isnan(self._original)
+        self._auto_fill_mask = np.zeros_like(self._original, dtype=bool)
+        self._manual_mask = np.zeros_like(self._original, dtype=bool)
+
+        self._last_method = "none"  # none|pchip|kinetic|manual
+        self._suppress_item_changed = False
+
+        # Subtle overlay colors (with alpha) so text stays readable,
+        # especially under dark themes / stylesheets.
+        self._nan_brush = QBrush(QColor(220, 80, 80, 90))
+        self._filled_brush = QBrush(QColor(220, 180, 60, 90))
+        self._manual_brush = QBrush(QColor(60, 140, 220, 90))
+        self._time_brush = QBrush(QColor(255, 255, 255, 25))
+
+        self._setup_ui()
+        self._populate_table()
+
+    def _setup_ui(self) -> None:
+        layout = QVBoxLayout(self)
+
+        info = QLabel(
+            "This table shows time points (rows) vs peptides (columns). "
+            "NaN cells are missing measurements. You can fill them using "
+            "PCHIP interpolation or a 1-phase kinetic fit. Manual editing is always available.\n\n"
+            "Color legend: red=missing (NaN), yellow=auto-filled, blue=manually edited."
+        )
+        info.setWordWrap(True)
+        layout.addWidget(info)
+
+        controls = QGroupBox("Filling Options")
+        controls_layout = QHBoxLayout(controls)
+
+        self.rb_pchip = QRadioButton("Interpolation (PCHIP)")
+        self.rb_kinetic = QRadioButton("Kinetic fit (1-phase)")
+        self.rb_pchip.setChecked(True)
+
+        self.cb_unlock_measured = QCheckBox("Allow editing measured cells")
+        self.cb_unlock_measured.setChecked(False)
+        self.cb_unlock_measured.toggled.connect(self._update_editability)
+
+        self.btn_apply = QPushButton("Fill NaN Cells")
+        self.btn_apply.clicked.connect(self._apply_fill)
+
+        self.btn_reset = QPushButton("Revert to Original")
+        self.btn_reset.clicked.connect(self._reset_to_original)
+
+        controls_layout.addWidget(self.rb_pchip)
+        controls_layout.addWidget(self.rb_kinetic)
+        controls_layout.addWidget(self.cb_unlock_measured)
+        controls_layout.addStretch()
+        controls_layout.addWidget(self.btn_apply)
+        controls_layout.addWidget(self.btn_reset)
+        layout.addWidget(controls)
+
+        # Kinetic parameters panel — visible only when kinetic fill is selected
+        self._kinetic_panel = QGroupBox("Kinetic Fit Parameters")
+        kp_form = QFormLayout(self._kinetic_panel)
+
+        self._kin_seq_edit = QLineEdit(self._init_seq_file)
+        self._kin_seq_edit.setPlaceholderText("Path to sequence file (.seq)")
+        kin_seq_row = QHBoxLayout()
+        kin_seq_row.addWidget(self._kin_seq_edit)
+        kin_seq_browse = QPushButton("Browse…")
+        kin_seq_browse.clicked.connect(lambda: self._browse_kin_file(self._kin_seq_edit, "Sequence File"))
+        kin_seq_row.addWidget(kin_seq_browse)
+        kp_form.addRow("Sequence file:", kin_seq_row)
+
+        self._kin_ass_edit = QLineEdit(self._init_ass_file)
+        self._kin_ass_edit.setPlaceholderText("Path to assignments file")
+        kin_ass_row = QHBoxLayout()
+        kin_ass_row.addWidget(self._kin_ass_edit)
+        kin_ass_browse = QPushButton("Browse…")
+        kin_ass_browse.clicked.connect(lambda: self._browse_kin_file(self._kin_ass_edit, "Assignments File"))
+        kin_ass_row.addWidget(kin_ass_browse)
+        kp_form.addRow("Assignments file:", kin_ass_row)
+
+        self._kin_temp_spin = QDoubleSpinBox()
+        self._kin_temp_spin.setRange(0.0, 500.0)
+        self._kin_temp_spin.setDecimals(1)
+        self._kin_temp_spin.setSuffix(" K")
+        self._kin_temp_spin.setValue(self._init_temperature)
+
+        self._kin_ph_spin = QDoubleSpinBox()
+        self._kin_ph_spin.setRange(0.0, 14.0)
+        self._kin_ph_spin.setDecimals(2)
+        self._kin_ph_spin.setValue(self._init_pH)
+
+        kin_params_row = QHBoxLayout()
+        kin_params_row.addWidget(QLabel("Temperature:"))
+        kin_params_row.addWidget(self._kin_temp_spin)
+        kin_params_row.addSpacing(20)
+        kin_params_row.addWidget(QLabel("pH:"))
+        kin_params_row.addWidget(self._kin_ph_spin)
+        kin_params_row.addStretch()
+        kp_form.addRow(kin_params_row)
+
+        self._kin_status_label = QLabel()
+        self._kin_status_label.setWordWrap(True)
+        kp_form.addRow(self._kin_status_label)
+
+        # Update status when any field changes
+        self._kin_seq_edit.textChanged.connect(self._update_kin_status)
+        self._kin_ass_edit.textChanged.connect(self._update_kin_status)
+
+        self._kinetic_panel.setVisible(False)
+        self.rb_kinetic.toggled.connect(self._kinetic_panel.setVisible)
+        self.rb_kinetic.toggled.connect(lambda _: self._update_kin_status())
+        layout.addWidget(self._kinetic_panel)
+        self._update_kin_status()
+
+        self.table = QTableWidget()
+        self.table.setItemDelegate(_DexpCellDelegate(self.table))
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.DoubleClicked | QAbstractItemView.EditTrigger.EditKeyPressed)
+        self.table.itemChanged.connect(self._on_item_changed)
+        layout.addWidget(self.table)
+
+        buttons = QDialogButtonBox(QDialogButtonBox.StandardButton.Ok | QDialogButtonBox.StandardButton.Cancel)
+        buttons.accepted.connect(self.accept)
+        buttons.rejected.connect(self.reject)
+        layout.addWidget(buttons)
+
+    def _populate_table(self) -> None:
+        n_pep, n_time = self._current.shape
+        self.table.setRowCount(n_time)
+        self.table.setColumnCount(n_pep + 1)
+        self.table.setHorizontalHeaderLabels(["time"] + [str(i + 1) for i in range(n_pep)])
+        self.table.verticalHeader().setVisible(False)
+        self.table.horizontalHeader().setSectionResizeMode(0, QHeaderView.ResizeMode.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.ResizeMode.ResizeToContents)
+        # Disable alternating row colors so the NaN/fill/manual colors are obvious.
+        self.table.setAlternatingRowColors(False)
+
+        self._suppress_item_changed = True
+        try:
+            for r in range(n_time):
+                # time column
+                t_item = QTableWidgetItem(f"{self._times[r]:.6g}")
+                t_item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+                t_item.setBackground(self._time_brush)
+                self.table.setItem(r, 0, t_item)
+
+            for c in range(n_pep):
+                for r in range(n_time):
+                    val = self._current[c, r]
+                    item = QTableWidgetItem("NaN" if np.isnan(val) else f"{val:.6g}")
+
+                    # Default: editable if original was NaN. If user unlocks measured
+                    # cells, we'll update editability via _update_editability().
+                    if self._orig_nan_mask[c, r]:
+                        item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable | Qt.ItemFlag.ItemIsEditable)
+                    else:
+                        item.setFlags(Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable)
+
+                    self.table.setItem(r, c + 1, item)
+
+            self._update_editability()
+            self._refresh_cell_colours()
+        finally:
+            self._suppress_item_changed = False
+
+    def _update_editability(self) -> None:
+        """Update which cells are editable based on unlock checkbox."""
+        unlock = self.cb_unlock_measured.isChecked()
+        n_pep, n_time = self._current.shape
+        self.table.blockSignals(True)
+        try:
+            for c in range(n_pep):
+                for r in range(n_time):
+                    item = self.table.item(r, c + 1)
+                    if item is None:
+                        continue
+
+                    editable = unlock or self._orig_nan_mask[c, r]
+                    flags = Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                    if editable:
+                        flags |= Qt.ItemFlag.ItemIsEditable
+                    item.setFlags(flags)
+        finally:
+            self.table.blockSignals(False)
+
+    def _refresh_cell_colours(self) -> None:
+        # Changing item background updates item data and can emit itemChanged.
+        # Block signals to avoid recursive calls into _on_item_changed().
+        prev_suppress = self._suppress_item_changed
+        self._suppress_item_changed = True
+        self.table.blockSignals(True)
+        try:
+            n_pep, n_time = self._current.shape
+            for c in range(n_pep):
+                for r in range(n_time):
+                    item = self.table.item(r, c + 1)
+                    if item is None:
+                        continue
+                    if self._manual_mask[c, r]:
+                        item.setBackground(self._manual_brush)
+                    elif self._auto_fill_mask[c, r]:
+                        item.setBackground(self._filled_brush)
+                    elif self._orig_nan_mask[c, r] and np.isnan(self._original[c, r]):
+                        # original NaN (still missing)
+                        item.setBackground(self._nan_brush)
+                    else:
+                        item.setBackground(QBrush())
+        finally:
+            self.table.blockSignals(False)
+            self._suppress_item_changed = prev_suppress
+
+    def _browse_kin_file(self, edit: QLineEdit, caption: str) -> None:
+        path, _ = QFileDialog.getOpenFileName(self, caption, "", "All Files (*)")
+        if path:
+            edit.setText(path)
+
+    def _update_kin_status(self) -> None:
+        """Update the status label in the kinetic panel."""
+        seq_ok = bool(self._kin_seq_edit.text().strip())
+        ass_ok = bool(self._kin_ass_edit.text().strip())
+        if seq_ok and ass_ok:
+            self._kin_status_label.setStyleSheet("color: green;")
+            self._kin_status_label.setText(
+                "kint constraints active: A \u2264 1.0, k \u2264 kint_peptide_avg"
+            )
+        else:
+            missing = []
+            if not seq_ok:
+                missing.append("Sequence file")
+            if not ass_ok:
+                missing.append("Assignments file")
+            self._kin_status_label.setStyleSheet("color: darkorange;")
+            self._kin_status_label.setText(
+                f"Missing: {', '.join(missing)}. k will be fitted freely (A \u2264 1.0 still enforced)."
+            )
+
+    def _apply_fill(self) -> None:
+        # Only operate on cells that are still NaN
+        still_nan = np.isnan(self._current)
+        if not still_nan.any():
+            QMessageBox.information(self, "Nothing to Fill", "No NaN values remain to fill.")
+            return
+
+        # Ensure python/ is importable
+        import sys
+        python_dir = Path(__file__).parent.parent.parent / "python"
+        if str(python_dir) not in sys.path:
+            sys.path.insert(0, str(python_dir))
+
+        if self.rb_pchip.isChecked():
+            from read import interpolate_dexp
+            filled, mask = interpolate_dexp(self._current, self._times)
+            method = "pchip"
+        else:
+            # Compute kint from the dialog's own fields (filled by the user).
+            kint_arr = None
+            assignments_arr = None
+            seq_file = self._kin_seq_edit.text().strip()
+            ass_file = self._kin_ass_edit.text().strip()
+            temperature = self._kin_temp_spin.value()
+            pH = self._kin_ph_spin.value()
+            if seq_file and ass_file and temperature > 0:
+                try:
+                    from kint import calculate_kint_for_sequence
+                    from read import read_assignments, read_seq
+                    sequence = read_seq(seq_file)
+                    assignments_arr = read_assignments(ass_file)
+                    kint_arr, _ = calculate_kint_for_sequence(
+                        1, len(sequence), sequence, temperature, pH
+                    )
+                except Exception as e:
+                    QMessageBox.warning(
+                        self, "kint Computation Failed",
+                        f"Could not compute intrinsic rates — k will be fitted freely.\n\n{e}"
+                    )
+            from read import fill_dexp_kinetic_1phase
+            filled, mask = fill_dexp_kinetic_1phase(
+                self._current, self._times,
+                kint=kint_arr,
+                assignments=assignments_arr,
+            )
+            method = "kinetic"
+
+        # Update only previously-NaN cells
+        newly_filled = still_nan & ~np.isnan(filled)
+        self._current[newly_filled] = filled[newly_filled]
+        self._auto_fill_mask[newly_filled] = True
+        self._last_method = method
+
+        # Update table text for filled cells
+        self._suppress_item_changed = True
+        try:
+            n_pep, n_time = self._current.shape
+            for c in range(n_pep):
+                for r in range(n_time):
+                    if not newly_filled[c, r]:
+                        continue
+                    item = self.table.item(r, c + 1)
+                    if item is None:
+                        continue
+                    item.setText(f"{self._current[c, r]:.6g}")
+        finally:
+            self._suppress_item_changed = False
+
+        self._refresh_cell_colours()
+
+    def _reset_to_original(self) -> None:
+        """Revert all fills/edits back to the original dexp values."""
+        self._current = self._original.copy()
+        self._auto_fill_mask[:, :] = False
+        self._manual_mask[:, :] = False
+        self._last_method = "none"
+
+        n_pep, n_time = self._current.shape
+        self._suppress_item_changed = True
+        self.table.blockSignals(True)
+        try:
+            for c in range(n_pep):
+                for r in range(n_time):
+                    item = self.table.item(r, c + 1)
+                    if item is None:
+                        continue
+                    val = self._current[c, r]
+                    item.setText("NaN" if np.isnan(val) else f"{val:.6g}")
+        finally:
+            self.table.blockSignals(False)
+            self._suppress_item_changed = False
+
+        self._update_editability()
+        self._refresh_cell_colours()
+
+    def _on_item_changed(self, item: QTableWidgetItem) -> None:
+        if self._suppress_item_changed:
+            return
+        r = item.row()
+        c_table = item.column()
+        if c_table == 0:
+            return
+        c = c_table - 1
+
+        # Only allow edits on measured cells if explicitly unlocked.
+        if (not self._orig_nan_mask[c, r]) and (not self.cb_unlock_measured.isChecked()):
+            self._suppress_item_changed = True
+            try:
+                item.setText(f"{self._current[c, r]:.6g}")
+            finally:
+                self._suppress_item_changed = False
+            return
+
+        text = item.text().strip()
+        if text.lower() in ("nan", ""):
+            self._current[c, r] = np.nan
+            self._manual_mask[c, r] = False
+            self._auto_fill_mask[c, r] = False
+            self._refresh_cell_colours()
+            return
+
+        try:
+            val = float(text)
+        except ValueError:
+            QMessageBox.warning(self, "Invalid Value", f"Could not parse '{text}' as a number.")
+            self._suppress_item_changed = True
+            try:
+                old = self._current[c, r]
+                item.setText("NaN" if np.isnan(old) else f"{old:.6g}")
+            finally:
+                self._suppress_item_changed = False
+            return
+
+        self._current[c, r] = val
+        self._manual_mask[c, r] = True
+        self._auto_fill_mask[c, r] = False
+        self._last_method = "manual"
+        self._refresh_cell_colours()
+
+    def save_to_file(self) -> str:
+        """Save current dexp (with edits) to output_dir and return file path."""
+        out_dir = Path(self._output_dir) if self._output_dir else Path.cwd()
+        out_dir.mkdir(parents=True, exist_ok=True)
+
+        src_stem = Path(self._source_path).stem
+        if self._last_method == "pchip":
+            name = f"{src_stem}_interpolated.Dexp"
+        elif self._last_method == "kinetic":
+            name = f"{src_stem}_kinfit.Dexp"
+        else:
+            name = f"{src_stem}_manual.Dexp"
+
+        out_path = out_dir / name
+        output = np.vstack([self._times, self._current])
+        np.savetxt(out_path, output.T, fmt="%.6f")
+        return str(out_path)
+
+
 
 class ExpfactTab(QWidget):
     """
@@ -26,6 +487,7 @@ class ExpfactTab(QWidget):
         super().__init__()
         self.main_window = main_window
         self.excluded_peptide_indices: list[int] = []  # Peptide indices to exclude
+        self._suppress_dexp_check = False
         self._setup_ui()
 
     def _setup_ui(self):
@@ -63,19 +525,182 @@ class ExpfactTab(QWidget):
 
         hb_dexp = QHBoxLayout()
         hb_dexp.addWidget(self.expfact_dexp_edit)
-        hb_dexp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.expfact_dexp_edit, "Dexp File")))
+        browse_dexp_btn = QPushButton("Browse...")
+        browse_dexp_btn.clicked.connect(self._browse_dexp_file)
+        hb_dexp.addWidget(browse_dexp_btn)
         form.addRow("Dexp File (--dexp):", hb_dexp)
+
+        # When user edits the path manually
+        self.expfact_dexp_edit.editingFinished.connect(self._on_dexp_path_changed)
 
         hb_ass = QHBoxLayout()
         hb_ass.addWidget(self.expfact_ass_edit)
-        hb_ass.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.expfact_ass_edit, "Assignments File")))
+        browse_ass_btn = QPushButton("Browse...")
+        browse_ass_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_ass_edit, "Assignments File"))
+        hb_ass.addWidget(browse_ass_btn)
         form.addRow("Assignments File (--ass):", hb_ass)
 
         hb_seq = QHBoxLayout()
         hb_seq.addWidget(self.expfact_seq_edit)
-        hb_seq.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.expfact_seq_edit, "Sequence File")))
+        browse_seq_btn = QPushButton("Browse...")
+        browse_seq_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_seq_edit, "Sequence File"))
+        hb_seq.addWidget(browse_seq_btn)
         form.addRow("Sequence File (--seq):", hb_seq)
         return group
+
+    def _ensure_python_dir_on_path(self) -> None:
+        import sys
+        python_dir = Path(__file__).parent.parent.parent / "python"
+        if str(python_dir) not in sys.path:
+            sys.path.insert(0, str(python_dir))
+
+    def _browse_dexp_file(self) -> None:
+        file_path, _ = QFileDialog.getOpenFileName(
+            self,
+            "Select Dexp File",
+            "",
+            "Dexp Files (*.dexp *.Dexp);;All Files (*)",
+        )
+        if not file_path:
+            return
+        self._suppress_dexp_check = True
+        try:
+            self.expfact_dexp_edit.setText(file_path)
+        finally:
+            self._suppress_dexp_check = False
+        self._on_dexp_path_changed()
+
+    def _on_dexp_path_changed(self) -> None:
+        """Read dexp immediately; if NaNs exist, prompt for filling."""
+        if self._suppress_dexp_check:
+            return
+
+        dexp_path = self.expfact_dexp_edit.text().strip()
+        if not dexp_path:
+            return
+        if not os.path.isfile(dexp_path):
+            return
+
+        self._ensure_python_dir_on_path()
+        from read import read_dexp
+
+        try:
+            dexp, times = read_dexp(dexp_path)
+        except Exception as e:
+            QMessageBox.warning(self, "Error Reading Dexp", f"Could not read dexp file:\n{e}")
+            return
+
+        nan_count = int(np.isnan(dexp).sum())
+        if nan_count == 0:
+            return
+
+        total = int(dexp.size)
+        used = total - nan_count
+
+        msg = QMessageBox(self)
+        msg.setIcon(QMessageBox.Icon.Warning)
+        msg.setWindowTitle("NaN Values Detected")
+        msg.setText(
+            "Your dexp file contains NaN values (missing peptide/time measurements).\n\n"
+            f"If you DO NOT fill them, ExPfact can still run and will ignore missing entries, "
+            f"using {used} points instead of {total}.\n\n"
+            "Do you want to fill the NaN values now?"
+        )
+
+        btn_fill = msg.addButton("Fill...", QMessageBox.ButtonRole.AcceptRole)
+        btn_continue = msg.addButton("Continue", QMessageBox.ButtonRole.RejectRole)
+        msg.addButton("Cancel", QMessageBox.ButtonRole.DestructiveRole)
+        msg.setDefaultButton(btn_fill)
+        msg.exec()
+
+        clicked = msg.clickedButton()
+        if clicked is btn_continue:
+            return
+        if clicked is btn_fill:
+            self._open_dexp_fill_dialog(dexp_path=dexp_path, dexp=dexp, times=times)
+        else:
+            # Cancel: leave path as-is
+            return
+
+    def _open_dexp_fill_dialog(self, *, dexp_path: str, dexp: np.ndarray, times: np.ndarray) -> None:
+        """Open spreadsheet-like dialog to fill NaNs and optionally replace file."""
+        # Determine output directory from output prefix
+        out_prefix = self.expfact_out_edit.text().strip()
+        if out_prefix:
+            out_prefix_path = Path(out_prefix)
+            if not out_prefix_path.is_absolute():
+                out_prefix_path = Path.cwd() / out_prefix_path
+            output_dir = str(out_prefix_path.parent)
+        else:
+            output_dir = str(Path.cwd())
+
+        # Pass current form values so the dialog pre-populates its kinetic fields.
+        dialog = DexpFillDialog(
+            dexp=dexp,
+            times=times,
+            source_path=dexp_path,
+            output_dir=output_dir,
+            seq_file=self.expfact_seq_edit.text().strip(),
+            ass_file=self.expfact_ass_edit.text().strip(),
+            temperature=self.expfact_temp_spin.value(),
+            pH=self.expfact_ph_spin.value(),
+            parent=self,
+        )
+
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+
+        # Sync kinetic field values back to the main form.
+        seq_val = dialog._kin_seq_edit.text().strip()
+        ass_val = dialog._kin_ass_edit.text().strip()
+        if seq_val:
+            self.expfact_seq_edit.setText(seq_val)
+        if ass_val:
+            self.expfact_ass_edit.setText(ass_val)
+        self.expfact_temp_spin.setValue(dialog._kin_temp_spin.value())
+        self.expfact_ph_spin.setValue(dialog._kin_ph_spin.value())
+
+        if getattr(dialog, "_last_method", "none") == "none":
+            resp = QMessageBox.question(
+                self,
+                "No Filling Applied",
+                "You did not apply any filling method.\n\n"
+                "Do you still want to save a copy and switch ExPfact to use it?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if resp != QMessageBox.StandardButton.Yes:
+                return
+
+        # Warn if NaNs remain
+        remaining_nan = int(np.isnan(dialog._current).sum())
+        if remaining_nan > 0:
+            resp = QMessageBox.question(
+                self,
+                "NaNs Remaining",
+                f"There are still {remaining_nan} NaN values.\n\n"
+                "ExPfact can still run (it will ignore them), but the file will contain NaNs.\n\n"
+                "Save and use this file anyway?",
+                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+                QMessageBox.StandardButton.No,
+            )
+            if resp != QMessageBox.StandardButton.Yes:
+                return
+
+        try:
+            saved_path = dialog.save_to_file()
+        except Exception as e:
+            QMessageBox.warning(self, "Save Failed", f"Could not save filled dexp file:\n{e}")
+            return
+
+        # Replace the dexp path with the saved file (without re-triggering prompt)
+        self._suppress_dexp_check = True
+        try:
+            self.expfact_dexp_edit.setText(saved_path)
+        finally:
+            self._suppress_dexp_check = False
+
+        QMessageBox.information(self, "Saved", f"Filled dexp saved and selected:\n{saved_path}")
 
     def _create_general_group(self):
         """Creates the 'General Settings' group box."""
@@ -514,6 +1139,7 @@ class ExpfactTab(QWidget):
         # --- Input files ---
         if config.get("dexp_file"):
             self.expfact_dexp_edit.setText(config["dexp_file"])
+            self._on_dexp_path_changed()
         if config.get("assignments"):
             self.expfact_ass_edit.setText(config["assignments"])
         if config.get("sequence_file"):

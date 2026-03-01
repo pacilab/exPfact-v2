@@ -14,6 +14,8 @@ import json
 import os
 import numpy as np
 from pathlib import Path
+from scipy.interpolate import PchipInterpolator
+from scipy.optimize import curve_fit
 from typing import Any, Dict, List, Tuple, Union
 
 
@@ -153,6 +155,306 @@ def read_dexp(dexp_file: Union[str, Path]) -> Tuple[np.ndarray, np.ndarray]:
     return np.array(uptake_data).T, np.array(time_data, dtype=float)
 
 
+def interpolate_dexp(
+    dexp: np.ndarray,
+    times: np.ndarray,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Fill NaN values in the experimental uptake matrix using PCHIP
+    interpolation per peptide.
+
+    PCHIP (Piecewise Cubic Hermite Interpolating Polynomial) is used
+    because it preserves monotonicity between data points, which matches
+    the physical behaviour of HDX uptake curves.
+
+    For each peptide (row of *dexp*):
+
+    * **Interpolation** — NaN values that fall *between* the first and
+      last valid time points are filled by evaluating the PCHIP
+      interpolant built from the valid observations.
+    * **Extrapolation** — NaN values that fall *after* the last valid
+      time point are clamped to the last measured value (conservative
+      plateau assumption).  NaN values *before* the first valid point
+      are clamped to the first measured value.
+    * **Clamping** — All interpolated values are clipped to [0, 1] to
+      respect the physical bounds of fractional deuterium uptake.
+    * **Skip condition** — Peptides with fewer than 2 valid (non-NaN)
+      points are left untouched; the existing NaN-masking in the cost
+      function will handle them.
+
+    Parameters
+    ----------
+    dexp : np.ndarray
+        Experimental uptake matrix of shape (n_peptides, n_timepoints).
+        May contain NaN for unmeasured peptide/time-point combinations.
+    times : np.ndarray
+        1-D array of time points with length n_timepoints.
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray]
+        filled_dexp : np.ndarray
+            Copy of *dexp* with NaN values replaced by interpolated /
+            extrapolated estimates.  Original measured values are never
+            modified.
+        interp_mask : np.ndarray
+            Boolean array of the same shape as *dexp*.  True where a
+            value was filled by interpolation or extrapolation, False
+            where the original measurement was kept.
+    """
+    filled = dexp.copy()
+    interp_mask = np.zeros_like(dexp, dtype=bool)
+    n_peptides, n_times = dexp.shape
+
+    n_interpolated = 0
+    n_extrapolated = 0
+    n_skipped_peptides = 0
+
+    for i in range(n_peptides):
+        row = dexp[i, :]
+        nan_mask = np.isnan(row)
+
+        # Nothing to do if no NaN values in this peptide
+        if not nan_mask.any():
+            continue
+
+        valid_idx = np.where(~nan_mask)[0]
+
+        # Need at least 2 valid points for PCHIP
+        if len(valid_idx) < 2:
+            n_skipped_peptides += 1
+            continue
+
+        t_valid = times[valid_idx]
+        v_valid = row[valid_idx]
+
+        # Build PCHIP interpolant (extrapolate=False → NaN outside range)
+        pchip = PchipInterpolator(t_valid, v_valid, extrapolate=False)
+
+        nan_idx = np.where(nan_mask)[0]
+        interpolated_values = pchip(times[nan_idx])
+
+        # Separate interior interpolation from boundary extrapolation
+        first_valid = valid_idx[0]
+        last_valid = valid_idx[-1]
+        last_value = row[last_valid]
+        first_value = row[first_valid]
+
+        for j, idx in enumerate(nan_idx):
+            if np.isnan(interpolated_values[j]):
+                # Outside the valid range — clamp
+                if idx > last_valid:
+                    filled[i, idx] = last_value
+                else:
+                    filled[i, idx] = first_value
+                n_extrapolated += 1
+            else:
+                filled[i, idx] = interpolated_values[j]
+                n_interpolated += 1
+            interp_mask[i, idx] = True
+
+        # Clamp all filled values to [0, 1]
+        filled[i, nan_idx] = np.clip(filled[i, nan_idx], 0.0, 1.0)
+
+    # Import logger here to avoid circular imports at module level
+    from logger import log
+    total_nan = np.isnan(dexp).sum()
+    total_filled = interp_mask.sum()
+    remaining_nan = np.isnan(filled).sum()
+    log.info(
+        f"PCHIP interpolation: {total_nan} NaN values found, "
+        f"{n_interpolated} interpolated, {n_extrapolated} extrapolated "
+        f"(clamped), {n_skipped_peptides} peptides skipped (<2 valid "
+        f"points), {remaining_nan} NaN remaining"
+    )
+
+    return filled, interp_mask
+
+
+def _one_phase_hdx(t: np.ndarray, a: float, k: float) -> np.ndarray:
+    """One-phase HDX exponential association model."""
+    return a * (1.0 - np.exp(-k * t))
+
+
+def fill_dexp_kinetic_1phase(
+    dexp: np.ndarray,
+    times: np.ndarray,
+    *,
+    kint: np.ndarray = None,
+    assignments: np.ndarray = None,
+    a_upper_cap: float = 1.0,
+    maxfev: int = 20000,
+) -> Tuple[np.ndarray, np.ndarray]:
+    """
+    Fill NaN values in the experimental uptake matrix by fitting each peptide
+    uptake curve to a one-phase HDX kinetic model.
+
+    The model is:
+
+        y(t) = A * (1 - exp(-k * t))
+
+    where A is the fractional plateau uptake (physically bounded to [0, 1])
+    and k is the effective exchange rate.
+
+    When *kint* and *assignments* are provided the fit is physically constrained:
+      - A is bounded to [0, 1] (fractional deuterium uptake cannot exceed 1).
+      - k is bounded to [0, kint_avg] where kint_avg is the mean intrinsic
+        exchange rate of exchangeable residues in the peptide.  This enforces
+        the HDX constraint that the observed rate cannot exceed the intrinsic
+        (unprotected) rate.  The initial guess for k is kint_avg (pfact = 1).
+
+    Parameters
+    ----------
+    dexp : np.ndarray
+        Experimental uptake matrix of shape (n_peptides, n_timepoints).
+        May contain NaN for unmeasured peptide/time-point combinations.
+    times : np.ndarray
+        1-D array of time points with length n_timepoints.
+    kint : np.ndarray, optional
+        Per-residue intrinsic exchange rates (hr^-1), length = n_residues.
+        Values of -1 indicate non-exchangeable positions (prolines, N-terminus).
+    assignments : np.ndarray, optional
+        Peptide assignment array of shape (n_peptides, 3): [index, start, end]
+        with 1-based residue numbers.
+    a_upper_cap : float, optional
+        Hard ceiling for A. Default is 1.0 (physically correct for normalized
+        fractional uptake data). Increase only if dexp holds absolute Da values.
+    maxfev : int, optional
+        Maximum number of function evaluations for the non-linear fit.
+
+    Returns
+    -------
+    Tuple[np.ndarray, np.ndarray]
+        filled_dexp : np.ndarray
+            Copy of *dexp* with NaN values replaced by model predictions.
+            Original measured values are never modified.
+        fill_mask : np.ndarray
+            Boolean array of the same shape as *dexp*. True where a value was
+            filled (originally NaN), False where the original measurement was kept.
+    """
+    filled = dexp.copy()
+    fill_mask = np.zeros_like(dexp, dtype=bool)
+    n_peptides, _ = dexp.shape
+
+    n_found_nan = int(np.isnan(dexp).sum())
+    n_filled = 0
+    n_fit_ok = 0
+    n_fit_fail = 0
+    n_skipped = 0
+
+    for i in range(n_peptides):
+        row = dexp[i, :]
+        nan_mask = np.isnan(row)
+
+        if not nan_mask.any():
+            continue
+
+        valid_mask = ~nan_mask
+        if valid_mask.sum() < 2:
+            n_skipped += 1
+            continue
+
+        t_valid = times[valid_mask]
+        y_valid = row[valid_mask]
+
+        # A is bounded to [0, a_upper_cap] (default 1.0 — fractional uptake).
+        a_upper = float(a_upper_cap)
+
+        # Initial guess for A: max observed, clipped to a_upper.
+        a0 = min(max(float(np.nanmax(y_valid)), 1e-6), a_upper)
+
+        # Per-peptide intrinsic rate: mean kint of exchangeable residues.
+        # This sets the physical upper bound on k (pfact >= 1 always).
+        k_upper = np.inf
+        if kint is not None and assignments is not None and i < len(assignments):
+            start = int(assignments[i, 1])
+            end = int(assignments[i, 2])
+            pep_kints = kint[start - 1:end]
+            valid_kints = pep_kints[pep_kints > 0]
+            if len(valid_kints) > 0:
+                k_upper = float(np.mean(valid_kints))
+
+        # Initial guess for k: always estimated from the measured data.
+        # Starting k0 at k_upper (the boundary) causes TRF to converge poorly
+        # for protected peptides where the true rate << kint.
+        positive_time_mask = t_valid > 0
+        if np.any(positive_time_mask) and a0 > 0:
+            t_min = float(np.min(t_valid[positive_time_mask]))
+            idx_min = np.where((times == t_min) & valid_mask)[0]
+            y_min = float(row[idx_min[0]]) if len(idx_min) else float(y_valid[positive_time_mask][0])
+            frac = 1.0 - (y_min / a0) if a0 > 0 else 0.5
+            if 0.0 < frac < 1.0:
+                k0 = -np.log(frac) / max(t_min, 1e-8)
+            else:
+                k0 = 1.0 / max(t_min, 1e-6)
+        else:
+            k0 = 1.0
+
+        # Clip k0 into the allowed range — k_upper is a physical ceiling, not a target.
+        k0 = min(k0, k_upper) if k_upper < np.inf else k0
+
+        try:
+            popt, _ = curve_fit(
+                _one_phase_hdx,
+                t_valid,
+                y_valid,
+                p0=(a0, k0),
+                bounds=([0.0, 0.0], [a_upper, k_upper]),
+                maxfev=maxfev,
+            )
+            a_hat, k_hat = float(popt[0]), float(popt[1])
+            nan_indices = np.where(nan_mask)[0]
+            y_pred = _one_phase_hdx(times[nan_indices], a_hat, k_hat)
+
+            # Apply local constraints so filled values stay within the envelope
+            # of surrounding measured points (helps when measured data are noisy).
+            valid_indices = np.where(~nan_mask)[0]
+            for j, idx in enumerate(nan_indices):
+                model_val = float(y_pred[j])
+
+                prev_candidates = valid_indices[valid_indices < idx]
+                if len(prev_candidates) > 0:
+                    min_val = float(row[prev_candidates[-1]])
+                else:
+                    min_val = 0.0
+
+                next_candidates = valid_indices[valid_indices > idx]
+                if len(next_candidates) > 0:
+                    max_val = float(row[next_candidates[0]])
+                else:
+                    max_val = float(a_upper)
+
+                # Defensive bounds: uptake should not be negative.
+                min_val = max(0.0, min_val)
+
+                # If noise makes data non-monotone (prev > next), prevent drops.
+                if min_val > max_val:
+                    max_val = min_val
+
+                filled_val = float(np.clip(model_val, min_val, max_val))
+                # Final safety clamp to physical-ish range
+                filled_val = float(np.clip(filled_val, 0.0, a_upper))
+
+                filled[i, idx] = filled_val
+                fill_mask[i, idx] = True
+
+            n_filled += int(len(nan_indices))
+            n_fit_ok += 1
+        except Exception:
+            # Leave NaNs as-is; NaN-masking in the cost function still works.
+            n_fit_fail += 1
+
+    from logger import log
+    remaining_nan = int(np.isnan(filled).sum())
+    log.info(
+        f"Kinetic fill (1-phase): {n_found_nan} NaN values found, {n_filled} filled, "
+        f"fits ok={n_fit_ok}, fits failed={n_fit_fail}, peptides skipped(<2 points)={n_skipped}, "
+        f"NaN remaining={remaining_nan}"
+    )
+
+    return filled, fill_mask
+
+
 def filter_peptides(
     dexp: np.ndarray,
     assignments: np.ndarray,
@@ -261,6 +563,9 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
     base_dir_str = gen.get("Base directory", "Current working directory")
     base_dir = os.getcwd() if base_dir_str == "Current working directory" else base_dir_str
 
+    interpolate = gen.get("PCHIP interpolation", "No") == "Yes"
+    kinetic_fill = gen.get("Kinetic fill (1-phase)", "No") == "Yes"
+
     # Excluded peptides: stored as e.g. "[1, 5, 12]"
     exclude_str = gen.get("Excluded peptides")
     if exclude_str:
@@ -348,6 +653,8 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
         "lower_bound": lower_bound,
         "upper_bound": upper_bound,
         "exclude": exclude,
+        "interpolate": interpolate,
+        "kinetic_fill": kinetic_fill,
     }
     return config
 

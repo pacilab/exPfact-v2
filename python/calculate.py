@@ -16,8 +16,38 @@ PFACT_UPPER_BOUND = 16.0
 
 
 def calculate_rms(dpred: np.ndarray, dexp: np.ndarray, nj: int, weights: Optional[np.ndarray] = None) -> float:
-    diff_sq = (dpred - dexp)**2
-    if weights is not None: diff_sq *= weights
+    """
+    Calculate the weighted residual mean square between predicted and
+    experimental deuterium uptake.
+
+    NaN values in *dexp* (missing measurements) are silently skipped so
+    that only observed data points contribute to the cost.
+
+    Parameters
+    ----------
+    dpred : np.ndarray
+        Predicted uptake matrix (peptides × timepoints).
+    dexp : np.ndarray
+        Experimental uptake matrix (peptides × timepoints).  May contain
+        NaN for unmeasured peptide/time-point combinations.
+    nj : int
+        Number of peptides (used as the divisor for normalisation).
+    weights : np.ndarray, optional
+        Weight matrix with the same shape as *dexp*.
+
+    Returns
+    -------
+    float
+        Weighted residual mean square.  Returns 0.0 when no valid
+        observations exist.
+    """
+    valid_mask = ~np.isnan(dexp)
+    n_valid = valid_mask.sum()
+    if n_valid == 0:
+        return 0.0
+    diff_sq = np.where(valid_mask, (dpred - dexp) ** 2, 0.0)
+    if weights is not None:
+        diff_sq *= weights
     return diff_sq.sum() / nj
 
 def harmonic_score(params: List[float], k: float) -> float:

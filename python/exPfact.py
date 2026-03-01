@@ -6,7 +6,17 @@ import torch
 from calc_dpred import calculate_dpred
 from calculate import cost_function, do_random_search, fit_pfact, PFACT_LOWER_BOUND, PFACT_UPPER_BOUND
 from kint import calculate_kint_for_sequence
-from read import read_assignments, read_configuration, read_dexp, read_fitting_settings, read_pfact, read_seq, filter_peptides
+from read import (
+    read_assignments,
+    read_configuration,
+    read_dexp,
+    read_fitting_settings,
+    read_pfact,
+    read_seq,
+    filter_peptides,
+    interpolate_dexp,
+    fill_dexp_kinetic_1phase,
+)
 from write import write_diff, write_dpred, write_pfact, write_fitting_settings
 from logger import log
 
@@ -119,6 +129,8 @@ def main(argv):
     parser.add_argument("--lower-bound", type=float, default=None, help="Lower bound for protection factors (default: 1e-5)")
     parser.add_argument("--upper-bound", type=float, default=None, help="Upper bound for protection factors (default: 16.0)")
     parser.add_argument("--exclude", type=str, default=None, help="Comma-separated list of 1-based peptide indices to exclude (e.g., '1,5,12')")
+    parser.add_argument("--interpolate", action="store_true", help="Fill missing (NaN) dexp values using PCHIP interpolation before fitting")
+    parser.add_argument("--kinetic-fill", action="store_true", help="Fill missing (NaN) dexp values using a 1-phase HDX kinetic fit before fitting")
 
 
     if len(argv) > 0 and argv[0].endswith(".json"):
@@ -143,7 +155,7 @@ def main(argv):
             config["resn"] = len(config["sequence"])
     else:
         opts = parser.parse_args(argv)
-        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, }
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, "interpolate": opts.interpolate, "kinetic_fill": opts.kinetic_fill, }
         # Store file paths for settings export
         config["dexp_file"] = opts.dexp
         config["weights_file"] = opts.weights
@@ -175,6 +187,8 @@ def main(argv):
         config.setdefault("lower_bound", None)
         config.setdefault("upper_bound", None)
         config.setdefault("exclude", None)
+        config.setdefault("interpolate", False)
+        config.setdefault("kinetic_fill", False)
 
 
     if config["use_torch"]:
@@ -187,6 +201,58 @@ def main(argv):
         
 
         config["torch_opts"].setdefault("device", device)
+
+    if config.get("interpolate", False) and config.get("kinetic_fill", False):
+        raise ValueError("Please choose only one missing-data fill method: --interpolate OR --kinetic-fill")
+
+    # Apply kinetic fit fill (1-phase) to fill NaN values if requested
+    if config.get("kinetic_fill", False) and config.get("dexp") is not None:
+        log.info("Applying 1-phase kinetic fit to fill missing dexp values")
+
+        # Compute kint from sequence/pH/temperature so the filler can apply
+        # physical constraints (A <= 1, k <= kint_peptide_avg).
+        _kint_arr = None
+        _assignments_arr = None
+        _has_physics = (
+            config.get("sequence")
+            and config.get("pH") is not None
+            and config.get("temperature") is not None
+            and config.get("res1") is not None
+            and config.get("resn") is not None
+            and config.get("assignments")
+        )
+        if _has_physics:
+            _assignments_arr = read_assignments(config["assignments"])
+            _kint_arr, _ = calculate_kint_for_sequence(
+                config["res1"], config["resn"],
+                config["sequence"],
+                config["temperature"], config["pH"],
+            )
+            log.info("Kinetic fill: using kint constraints (A <= 1, k <= kint_peptide_avg)")
+        else:
+            log.warning("Kinetic fill: sequence/pH/temperature not available — fitting k freely (no physical constraint)")
+
+        config["dexp"], config["kinfit_mask"] = fill_dexp_kinetic_1phase(
+            config["dexp"], config["times"],
+            kint=_kint_arr,
+            assignments=_assignments_arr,
+        )
+        kinfit_file = f"{config['output']}_kinfit.dexp"
+        kinfit_output = np.vstack([config["times"], config["dexp"]])
+        np.savetxt(kinfit_file, kinfit_output.T, fmt='%.6f')
+        log.info(f"Kinetic-fit dexp saved to {kinfit_file}")
+
+    # Apply PCHIP interpolation to fill NaN values if requested
+    if config.get("interpolate", False) and config.get("dexp") is not None:
+        log.info("Applying PCHIP interpolation to fill missing dexp values")
+        config["dexp"], config["interp_mask"] = interpolate_dexp(
+            config["dexp"], config["times"]
+        )
+        # Save the interpolated dexp so the user can inspect or reuse it
+        interp_dexp_file = f"{config['output']}_interpolated.dexp"
+        interp_output = np.vstack([config["times"], config["dexp"]])
+        np.savetxt(interp_dexp_file, interp_output.T, fmt='%.6f')
+        log.info(f"Interpolated dexp saved to {interp_dexp_file}")
 
     assignments = read_assignments(config["assignments"])
 
@@ -258,6 +324,8 @@ def main(argv):
         default_lower_bound=PFACT_LOWER_BOUND,
         default_upper_bound=PFACT_UPPER_BOUND,
         excluded_peptides=excluded_peptides,
+        interpolate=config.get("interpolate", False),
+        kinetic_fill=config.get("kinetic_fill", False),
     )
     log.info(f"Fitting settings written to {settings_file}")
 

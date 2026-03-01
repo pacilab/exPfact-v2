@@ -24,10 +24,26 @@ def dpred_torch(lnP, times, k_int, pep_map):
     return pep_map @ D_res
 
 def loss_fn_factory(lnP_param, dexpt_t, times_t, pep_map_t, k_int_t, harm_k=0.0, weights: Optional[torch.Tensor]=None):
+    """
+    Build a closure that computes the loss for Entropy-SGD.
+
+    NaN entries in *dexpt_t* (missing measurements) are masked out so
+    they contribute zero to the loss and produce no gradient signal.
+    The mask and the sanitised target tensor are computed once at
+    factory time to avoid repeated work inside the training loop.
+    """
+    # Pre-compute a boolean mask for valid (non-NaN) observations and
+    # replace NaN values with 0.0 so arithmetic never produces NaN.
+    valid_mask = ~torch.isnan(dexpt_t)
+    dexpt_clean = torch.where(valid_mask, dexpt_t, torch.zeros_like(dexpt_t))
+
     def loss_fn():
         D_pred = dpred_torch(lnP_param, times_t, k_int_t, pep_map_t)
-        diff2 = (D_pred - dexpt_t)**2
-        if weights is not None: diff2 = diff2 * weights
+        diff2 = (D_pred - dexpt_clean) ** 2
+        if weights is not None:
+            diff2 = diff2 * weights
+        # Zero out contributions from missing observations
+        diff2 = torch.where(valid_mask, diff2, torch.zeros_like(diff2))
         rms = diff2.sum() / pep_map_t.shape[0]
         if harm_k > 0.0:
             active_mask = lnP_param.data >= 0
