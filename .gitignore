@@ -15,3 +15,10 @@ datasets/
 !README.md
 *.o
 writing/
+config/
+.*
+# WebApp
+webApp/backend/expfact.db
+webApp/backend/uploads/
+webApp
+newFeatures/
