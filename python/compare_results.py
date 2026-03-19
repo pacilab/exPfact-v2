@@ -26,6 +26,7 @@ import argparse
 import sys
 import numpy as np
 import matplotlib.pyplot as plt
+from matplotlib.axes import Axes
 from matplotlib.backends.backend_pdf import PdfPages
 from matplotlib.ticker import MaxNLocator
 from pathlib import Path
@@ -440,6 +441,36 @@ def calculate_metrics(true_values: np.ndarray, pred_values: np.ndarray, exclude_
         'excluded_fast_positions': excluded_positions,
         'residuals': residuals
     }
+
+
+def plot_series_with_nan_connected(
+    ax: Axes,
+    x_values: np.ndarray,
+    y_values: np.ndarray,
+    *plot_args: object,
+    **plot_kwargs: object
+) -> None:
+    """
+    Plot a 1D series while skipping NaN points and keeping valid points connected.
+
+    Parameters
+    ----------
+    ax : Axes
+        Matplotlib axes where the series will be drawn.
+    x_values : np.ndarray
+        X-axis values.
+    y_values : np.ndarray
+        Y-axis values. NaN entries are removed before plotting.
+    *plot_args : object
+        Positional arguments forwarded to ``Axes.plot``.
+    **plot_kwargs : object
+        Keyword arguments forwarded to ``Axes.plot``.
+    """
+    valid_mask = ~(np.isnan(x_values) | np.isnan(y_values))
+    if not np.any(valid_mask):
+        return
+
+    ax.plot(x_values[valid_mask], y_values[valid_mask], *plot_args, **plot_kwargs)
 
 
 def perform_anova_analysis(true_values: np.ndarray, predictions: Dict[str, np.ndarray], exclude_threshold: float = None) -> Dict:
@@ -1656,17 +1687,34 @@ def plot_dexp_comparison(true_dexp: np.ndarray, true_times: np.ndarray,
                     ax = axes_flat[idx]
 
                     # Plot ground truth (larger markers and thicker lines)
-                    ax.plot(true_times, true_dexp[pep_idx], 'ko-', lw=2.5, markersize=8,
-                           label='Dexp (Ground Truth)', alpha=0.7)
+                    plot_series_with_nan_connected(
+                        ax,
+                        true_times,
+                        true_dexp[pep_idx],
+                        'ko-',
+                        lw=2.5,
+                        markersize=8,
+                        label='Dexp (Ground Truth)',
+                        alpha=0.7
+                    )
 
                     # Plot all predicted datasets
                     for folder_idx, folder_name in enumerate(folder_names):
                         dpred_matrix, dpred_times = results[folder_name]
                         label = folder_labels.get(folder_name, folder_name)
 
-                        ax.plot(dpred_times, dpred_matrix[pep_idx], marker=markers[folder_idx],
-                               linestyle='--', lw=2, markersize=7, label=label, alpha=0.7,
-                               color=colors[folder_idx])
+                        plot_series_with_nan_connected(
+                            ax,
+                            dpred_times,
+                            dpred_matrix[pep_idx],
+                            marker=markers[folder_idx],
+                            linestyle='--',
+                            lw=2,
+                            markersize=7,
+                            label=label,
+                            alpha=0.7,
+                            color=colors[folder_idx]
+                        )
 
                     # Create peptide title with range and sequence if available
                     if peptide_info and pep_idx < len(peptide_info):
@@ -1749,12 +1797,28 @@ def plot_dexp_comparison(true_dexp: np.ndarray, true_times: np.ndarray,
                         ax = axes_flat[idx]
 
                         # Plot ground truth (larger markers and thicker lines)
-                        ax.plot(true_times, true_dexp[pep_idx], 'ko-', lw=2.5, markersize=8,
-                               label='Dexp (Ground Truth)', alpha=0.7)
+                        plot_series_with_nan_connected(
+                            ax,
+                            true_times,
+                            true_dexp[pep_idx],
+                            'ko-',
+                            lw=2.5,
+                            markersize=8,
+                            label='Dexp (Ground Truth)',
+                            alpha=0.7
+                        )
 
                         # Plot predicted (larger markers and thicker lines)
-                        ax.plot(dpred_times, dpred_matrix[pep_idx], 'r^--', lw=2, markersize=7,
-                               label=f'{label} (Best Run)', alpha=0.7)
+                        plot_series_with_nan_connected(
+                            ax,
+                            dpred_times,
+                            dpred_matrix[pep_idx],
+                            'r^--',
+                            lw=2,
+                            markersize=7,
+                            label=f'{label} (Best Run)',
+                            alpha=0.7
+                        )
 
                         # Create peptide title with range and sequence if available
                         if peptide_info and pep_idx < len(peptide_info):
@@ -1811,12 +1875,21 @@ def plot_dexp_comparison(true_dexp: np.ndarray, true_times: np.ndarray,
         # Flatten all values for scatter plot
         true_flat = true_dexp.flatten()
         pred_flat = dpred_matrix.flatten()
+        valid_mask = ~(np.isnan(true_flat) | np.isnan(pred_flat))
 
-        ax.scatter(true_flat, pred_flat, alpha=0.5, s=40, edgecolors='k', linewidth=0.5)
+        true_valid = true_flat[valid_mask]
+        pred_valid = pred_flat[valid_mask]
+
+        if len(true_valid) == 0:
+            logger.warning(f"No valid Dexp/Dpred points available for scatter plot in {folder_name}")
+            plt.close(fig)
+            continue
+
+        ax.scatter(true_valid, pred_valid, alpha=0.5, s=40, edgecolors='k', linewidth=0.5)
 
         # Add diagonal line
-        min_val = min(true_flat.min(), pred_flat.min())
-        max_val = max(true_flat.max(), pred_flat.max())
+        min_val = min(true_valid.min(), pred_valid.min())
+        max_val = max(true_valid.max(), pred_valid.max())
         ax.plot([min_val, max_val], [min_val, max_val], 'r--', lw=3, label='Perfect fit')
 
         # Calculate overall metrics
