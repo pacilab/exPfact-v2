@@ -519,34 +519,135 @@ class ExpfactTab(QWidget):
         load_settings_btn.clicked.connect(self._load_settings_file)
         form.addRow(load_settings_btn)
 
-        self.expfact_dexp_edit = QLineEdit()
-        self.expfact_ass_edit = QLineEdit()
-        self.expfact_seq_edit = QLineEdit()
+        # --- Mode toggle ---
+        mode_widget = QWidget()
+        mode_layout = QHBoxLayout(mode_widget)
+        mode_layout.setContentsMargins(0, 0, 0, 0)
+        self.legacy_mode_radio = QRadioButton("Legacy (.dexp + .ass)")
+        self.dynamix_mode_radio = QRadioButton("DynamX CSV")
+        self.legacy_mode_radio.setChecked(True)
+        mode_layout.addWidget(self.legacy_mode_radio)
+        mode_layout.addWidget(self.dynamix_mode_radio)
+        mode_layout.addStretch()
+        form.addRow("Input Mode:", mode_widget)
 
+        # --- Legacy panel ---
+        self._legacy_input_panel = QWidget()
+        legacy_form = QFormLayout(self._legacy_input_panel)
+        legacy_form.setContentsMargins(0, 0, 0, 0)
+
+        self.expfact_dexp_edit = QLineEdit()
         hb_dexp = QHBoxLayout()
         hb_dexp.addWidget(self.expfact_dexp_edit)
         browse_dexp_btn = QPushButton("Browse...")
         browse_dexp_btn.clicked.connect(self._browse_dexp_file)
         hb_dexp.addWidget(browse_dexp_btn)
-        form.addRow("Dexp File (--dexp):", hb_dexp)
-
-        # When user edits the path manually
+        legacy_form.addRow("Dexp File (--dexp):", hb_dexp)
         self.expfact_dexp_edit.editingFinished.connect(self._on_dexp_path_changed)
 
+        self.expfact_ass_edit = QLineEdit()
         hb_ass = QHBoxLayout()
         hb_ass.addWidget(self.expfact_ass_edit)
         browse_ass_btn = QPushButton("Browse...")
         browse_ass_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_ass_edit, "Assignments File"))
         hb_ass.addWidget(browse_ass_btn)
-        form.addRow("Assignments File (--ass):", hb_ass)
+        legacy_form.addRow("Assignments File (--ass):", hb_ass)
 
+        form.addRow(self._legacy_input_panel)
+
+        # --- DynamX panel ---
+        self._dynamix_input_panel = QWidget()
+        dyn_form = QFormLayout(self._dynamix_input_panel)
+        dyn_form.setContentsMargins(0, 0, 0, 0)
+
+        self.dynamix_csv_edit = QLineEdit()
+        hb_csv = QHBoxLayout()
+        hb_csv.addWidget(self.dynamix_csv_edit)
+        browse_csv_btn = QPushButton("Browse...")
+        browse_csv_btn.clicked.connect(self._browse_dynamix_file)
+        hb_csv.addWidget(browse_csv_btn)
+        dyn_form.addRow("DynamX CSV (--dynamix):", hb_csv)
+
+        self.dynamix_format_combo = QComboBox()
+        self.dynamix_format_combo.addItems(["Cluster", "State"])
+        dyn_form.addRow("Format:", self.dynamix_format_combo)
+
+        self.dynamix_state_combo = QComboBox()
+        self.dynamix_state_combo.setMinimumWidth(200)
+        self.dynamix_state_combo.setToolTip("Experimental condition to fit. Populated automatically when a CSV file is loaded.")
+        dyn_form.addRow("Experimental State (--state):", self.dynamix_state_combo)
+
+        self.dynamix_norm_combo = QComboBox()
+        self.dynamix_norm_combo.addItems([
+            "1 \u2013 Theoretical MaxUptake \u00d7 D2O%",
+            "2 \u2013 Fully Deuterated Reference",
+            "3 \u2013 No Normalization (raw Da)",
+        ])
+        self.dynamix_norm_combo.currentIndexChanged.connect(self._on_dynamix_norm_changed)
+        dyn_form.addRow("Normalization (--norm_method):", self.dynamix_norm_combo)
+
+        self._dynamix_d2o_widget = QWidget()
+        d2o_layout = QHBoxLayout(self._dynamix_d2o_widget)
+        d2o_layout.setContentsMargins(0, 0, 0, 0)
+        self.dynamix_d2o_spin = QDoubleSpinBox()
+        self.dynamix_d2o_spin.setRange(0.0, 100.0)
+        self.dynamix_d2o_spin.setValue(90.0)
+        self.dynamix_d2o_spin.setDecimals(1)
+        self.dynamix_d2o_spin.setSuffix(" %")
+        d2o_layout.addWidget(self.dynamix_d2o_spin)
+        d2o_layout.addStretch()
+        dyn_form.addRow("D2O% (--d2o_perc):", self._dynamix_d2o_widget)
+
+        self.dynamix_time_unit_combo = QComboBox()
+        self.dynamix_time_unit_combo.addItems(["min", "sec", "hr"])
+        dyn_form.addRow("Input Time Unit:", self.dynamix_time_unit_combo)
+
+        form.addRow(self._dynamix_input_panel)
+        self._dynamix_input_panel.setVisible(False)
+
+        # Connect mode toggles
+        self.legacy_mode_radio.toggled.connect(self._toggle_input_mode)
+
+        # --- Sequence (always visible, needed in both modes) ---
+        self.expfact_seq_edit = QLineEdit()
         hb_seq = QHBoxLayout()
         hb_seq.addWidget(self.expfact_seq_edit)
         browse_seq_btn = QPushButton("Browse...")
         browse_seq_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_seq_edit, "Sequence File"))
         hb_seq.addWidget(browse_seq_btn)
         form.addRow("Sequence File (--seq):", hb_seq)
+
         return group
+
+    def _toggle_input_mode(self, legacy_checked: bool) -> None:
+        """Show legacy or DynamX input panel based on mode selection."""
+        self._legacy_input_panel.setVisible(legacy_checked)
+        self._dynamix_input_panel.setVisible(not legacy_checked)
+
+    def _browse_dynamix_file(self) -> None:
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Select DynamX CSV", "",
+            "CSV Files (*.csv);;All Files (*)",
+        )
+        if not file_path:
+            return
+        self.dynamix_csv_edit.setText(file_path)
+        self._load_dynamix_states(file_path)
+
+    def _load_dynamix_states(self, csv_path: str) -> None:
+        """Populate the experimental state dropdown from a DynamX CSV file."""
+        self._ensure_python_dir_on_path()
+        try:
+            from read import get_dynamix_states
+            states = get_dynamix_states(csv_path)
+            self.dynamix_state_combo.clear()
+            self.dynamix_state_combo.addItems(states)
+        except Exception as e:
+            QMessageBox.warning(self, "Error Reading DynamX File", f"Could not read states:\n{e}")
+
+    def _on_dynamix_norm_changed(self, idx: int) -> None:
+        """Show D2O% field only when normalization method 1 is selected."""
+        self._dynamix_d2o_widget.setVisible(idx == 0)
 
     def _ensure_python_dir_on_path(self) -> None:
         import sys
@@ -1220,25 +1321,59 @@ class ExpfactTab(QWidget):
 
     def _run_expfact_fitting(self):
         """Gathers settings and tells the main window to run the script."""
-        if not all([self.expfact_dexp_edit.text(), self.expfact_ass_edit.text(), self.expfact_seq_edit.text(), self.expfact_out_edit.text()]):
-            QMessageBox.warning(self, "Input Error", "Dexp, Assignments, Sequence, and Output Prefix are required.")
-            return
-
-        # Determine n_term_exclude value from radio buttons
         n_term_exclude = 1 if self.n_term_exclude_1_radio.isChecked() else 2
+        use_dynamix = self.dynamix_mode_radio.isChecked()
 
-        args = [
-            "--dexp", self.expfact_dexp_edit.text(),
-            "--ass", self.expfact_ass_edit.text(),
-            "--seq", self.expfact_seq_edit.text(),
+        if use_dynamix:
+            # --- DynamX mode validation ---
+            missing = []
+            if not self.dynamix_csv_edit.text().strip():
+                missing.append("DynamX CSV file")
+            if not self.expfact_seq_edit.text().strip():
+                missing.append("Sequence file")
+            if not self.expfact_out_edit.text().strip():
+                missing.append("Output Prefix")
+            if missing:
+                QMessageBox.warning(self, "Input Error", "Missing required fields: " + ", ".join(missing))
+                return
+
+            norm_idx = self.dynamix_norm_combo.currentIndex()
+            norm_method = str(norm_idx + 1)  # "1", "2", or "3"
+
+            args = [
+                "--dynamix", self.dynamix_csv_edit.text().strip(),
+                "--norm_method", norm_method,
+                "--input_time_unit", self.dynamix_time_unit_combo.currentText(),
+                "--seq", self.expfact_seq_edit.text().strip(),
+            ]
+            selected_state = self.dynamix_state_combo.currentText().strip()
+            if selected_state:
+                args.extend(["--state", selected_state])
+            if norm_method == "1":
+                args.extend(["--d2o_perc", str(self.dynamix_d2o_spin.value())])
+        else:
+            # --- Legacy mode validation ---
+            if not all([self.expfact_dexp_edit.text(), self.expfact_ass_edit.text(),
+                        self.expfact_seq_edit.text(), self.expfact_out_edit.text()]):
+                QMessageBox.warning(self, "Input Error", "Dexp, Assignments, Sequence, and Output Prefix are required.")
+                return
+
+            args = [
+                "--dexp", self.expfact_dexp_edit.text(),
+                "--ass", self.expfact_ass_edit.text(),
+                "--seq", self.expfact_seq_edit.text(),
+            ]
+
+        # Common args for both modes
+        args.extend([
             "--temp", str(self.expfact_temp_spin.value()),
             "--pH", str(self.expfact_ph_spin.value()),
             "--harm", f"{self.expfact_penalty_spin.value():.10e}",
             "--rep", str(self.expfact_rep_spin.value()),
             "--ncores", str(self.expfact_ncores_spin.value()),
             "--out", self.expfact_out_edit.text(),
-            "--n-term-exclude", str(n_term_exclude)
-        ]
+            "--n-term-exclude", str(n_term_exclude),
+        ])
 
         if self.expfact_pfact_cb.isChecked() and self.expfact_pfact_edit.text():
             args.extend(["--pfact", self.expfact_pfact_edit.text()])

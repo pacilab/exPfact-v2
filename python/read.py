@@ -701,3 +701,150 @@ def read_configuration(config_file: Union[str, Path]) -> Dict[str, Any]:
         config['pfact'] = read_pfact(get_path('pfact_file'))
 
     return config
+
+
+def get_dynamix_states(csv_path: Union[str, Path]) -> List[str]:
+    """
+    Return the sorted list of unique State labels found in a DynamX cluster CSV.
+
+    Parameters
+    ----------
+    csv_path : str or Path
+        Path to the DynamX cluster CSV file.
+
+    Returns
+    -------
+    List[str]
+        Sorted list of state names.
+    """
+    import pandas as pd
+    df = pd.read_csv(csv_path)
+    return sorted(set(str(s) for s in df["State"] if pd.notna(s)))
+
+
+def read_dynamix(
+    csv_path: Union[str, Path],
+    state: str,
+    norm_method: str,
+    d2o_perc: float = None,
+    input_time_unit: str = "min",
+    output_time_unit: str = "hr",
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Parse a DynamX cluster CSV file and return dexp, times, and assignments
+    as in-memory arrays — no intermediate files are written.
+
+    Parameters
+    ----------
+    csv_path : str or Path
+        Path to the DynamX cluster CSV file.
+    state : str
+        State name to extract (must match a value in the 'State' column).
+    norm_method : str
+        Normalization method: '1' = theoretical MaxUptake × D2O%;
+        '2' = fully deuterated reference (last timepoint);
+        '3' = no normalization (raw Da — not compatible with ExPfact fitting).
+    d2o_perc : float, optional
+        D2O percentage of the labeling buffer. Required when norm_method='1'.
+    input_time_unit : str
+        Time unit used in the DynamX CSV ('sec', 'min', or 'hr'). Default 'min'.
+    output_time_unit : str
+        Time unit for the returned times array ('sec', 'min', or 'hr'). Default 'hr'.
+
+    Returns
+    -------
+    dexp : np.ndarray, shape (n_peptides, n_times)
+        Normalized deuterium uptake matrix.
+    times : np.ndarray, shape (n_times,)
+        Labeling time points in output_time_unit.
+    assignments : np.ndarray, shape (n_peptides, 3)
+        Assignment matrix [[1-based_idx, start_res, end_res], ...].
+    """
+    import pandas as pd
+
+    def _convert_time(t: float, from_unit: str, to_unit: str) -> float:
+        to_sec = {"sec": 1.0, "min": 60.0, "hr": 3600.0}
+        from_sec = {"sec": 1.0, "min": 1.0 / 60.0, "hr": 1.0 / 3600.0}
+        return t * to_sec[from_unit] * from_sec[to_unit]
+
+    alldata = pd.read_csv(csv_path)
+    alldata["Dt"] = alldata["Center"] * alldata["z"] - alldata["z"]
+    alldata["Time"] = alldata["Exposure"].round(2)
+
+    times_raw = np.sort(alldata["Time"].dropna().unique())
+
+    data = alldata[alldata["State"].astype(str) == str(state)].reset_index(drop=True)
+    if data.empty:
+        available = sorted(set(str(s) for s in alldata["State"] if pd.notna(s)))
+        raise ValueError(
+            f"State '{state}' not found in DynamX file. "
+            f"Available states: {available}"
+        )
+
+    # Collect unique peptides in order of first appearance
+    peptides: List[Tuple[int, int]] = []
+    for i in range(len(data)):
+        pair = (int(data["Start"][i]), int(data["End"][i]))
+        if pair not in peptides:
+            peptides.append(pair)
+
+    # Method 2: estimate average back-exchange from last timepoint across all peptides
+    back_ex_perc = 0.0
+    if norm_method == "2":
+        final_time = times_raw[-1]
+        back_exs = []
+        for seq in set(alldata["Sequence"]):
+            sub = alldata[(alldata["Sequence"] == seq) & (alldata["Exposure"] == final_time)]
+            if not sub.empty and sub["MHP"].notna().all() and sub["MaxUptake"].notna().all():
+                fd = sub["Dt"].dropna().mean()
+                mhp = sub["MHP"].dropna().mean()
+                maxu = sub["MaxUptake"].dropna().mean()
+                if maxu != 0:
+                    back_exs.append((fd - mhp) / maxu)
+        if back_exs:
+            back_ex_perc = float(np.mean(back_exs)) * 100.0
+
+    # Method 2 excludes the last timepoint (used only as reference)
+    output_times = times_raw[:-1] if norm_method == "2" else times_raw
+    converted_times = np.array(
+        [_convert_time(t, input_time_unit, output_time_unit) for t in output_times],
+        dtype=float,
+    )
+
+    dexp_arr = np.zeros((len(peptides), len(output_times)), dtype=float)
+
+    for i, (start, end) in enumerate(peptides):
+        sub = data[(data["Start"] == start) & (data["End"] == end)]
+        control = float(sub[sub["Time"] == times_raw[0]]["Dt"].mean())
+
+        if norm_method == "1":
+            max_uptake = (d2o_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
+        elif norm_method == "2":
+            fd = float(sub[sub["Time"] == times_raw[-1]]["Dt"].mean(skipna=True))
+            max_uptake = fd if not np.isnan(fd) else (back_ex_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
+        else:
+            max_uptake = None  # method 3: no normalization
+
+        for j, t in enumerate(output_times):
+            data_t = sub[sub["Time"] == t]
+            if not data_t.empty:
+                if norm_method == "1":
+                    dt = (float(data_t["Dt"].mean()) - control) / max_uptake
+                elif norm_method == "2":
+                    dt = float(((data_t["Dt"] - control) / (max_uptake - control)).mean())
+                else:
+                    dt = float(data_t["Dt"].mean()) - control
+            else:
+                dt = np.nan
+
+            if norm_method in ("1", "2"):
+                dexp_arr[i, j] = min(max(dt, 0.0), 1.0) if not np.isnan(dt) else 0.0
+            else:
+                dexp_arr[i, j] = dt if not np.isnan(dt) else 0.0
+
+    assignments_arr = np.array(
+        [[i + 1, start, end] for i, (start, end) in enumerate(peptides)],
+        dtype=int,
+    )
+
+    return dexp_arr, converted_times, assignments_arr

@@ -141,6 +141,11 @@ def write_fitting_settings(
     excluded_peptides: Optional[List[int]] = None,
     interpolate: bool = False,
     kinetic_fill: bool = False,
+    dynamix_file: Optional[str] = None,
+    dynamix_state: Optional[str] = None,
+    dynamix_norm_method: Optional[str] = None,
+    dynamix_d2o_perc: Optional[float] = None,
+    dynamix_input_time_unit: Optional[str] = None,
 ) -> None:
     """
     Write all fitting settings to a plain text file.
@@ -236,6 +241,18 @@ def write_fitting_settings(
         f.write(f"Initial pfact: {pfact_file or 'None'}\n")
         f.write(f"Weights: {weights_file or 'None'}\n")
         f.write("\n")
+
+        # DynamX Input Section (only written when DynamX mode was used)
+        if dynamix_file:
+            norm_labels = {"1": "Theoretical MaxUptake x D2O%", "2": "Fully Deuterated Reference", "3": "No Normalization (raw Da)"}
+            f.write("[DYNAMIX INPUT]\n")
+            f.write(f"DynamX CSV: {dynamix_file}\n")
+            f.write(f"State: {dynamix_state or 'Not specified'}\n")
+            f.write(f"Normalization method: {dynamix_norm_method} ({norm_labels.get(dynamix_norm_method, 'unknown')})\n")
+            if dynamix_norm_method == "1":
+                f.write(f"D2O%%: {dynamix_d2o_perc}\n")
+            f.write(f"Input time unit: {dynamix_input_time_unit or 'min'}\n")
+            f.write("\n")
 
         # General Settings Section
         f.write("[GENERAL SETTINGS]\n")

@@ -131,6 +131,11 @@ def main(argv):
     parser.add_argument("--exclude", type=str, default=None, help="Comma-separated list of 1-based peptide indices to exclude (e.g., '1,5,12')")
     parser.add_argument("--interpolate", action="store_true", help="Fill missing (NaN) dexp values using PCHIP interpolation before fitting")
     parser.add_argument("--kinetic-fill", action="store_true", help="Fill missing (NaN) dexp values using a 1-phase HDX kinetic fit before fitting")
+    parser.add_argument("--dynamix", type=str, default=None, help="Path to DynamX cluster CSV file (replaces --dexp + --ass)")
+    parser.add_argument("--state", type=str, default=None, help="State name to use from DynamX file (required with --dynamix)")
+    parser.add_argument("--norm_method", choices=["1", "2", "3"], default=None, help="Normalization method for DynamX: 1=theoretical MaxUptake×D2O%%, 2=fully deuterated reference, 3=no normalization (raw Da)")
+    parser.add_argument("--d2o_perc", type=float, default=None, help="D2O%% of labeling buffer (required for --norm_method 1)")
+    parser.add_argument("--input_time_unit", choices=["sec", "min", "hr"], default="min", help="Time unit in DynamX CSV (default: min)")
 
 
     if len(argv) > 0 and argv[0].endswith(".json"):
@@ -160,7 +165,40 @@ def main(argv):
         config["dexp_file"] = opts.dexp
         config["weights_file"] = opts.weights
         config["sequence_file"] = opts.seq
-        if opts.dexp:
+        if opts.dynamix:
+            # --- DynamX mode: parse CSV in-memory, no intermediate files ---
+            if not opts.norm_method:
+                raise ValueError("--norm_method is required when using --dynamix")
+            if opts.norm_method == "1" and opts.d2o_perc is None:
+                raise ValueError("--d2o_perc is required when using --norm_method 1")
+            from read import read_dynamix, get_dynamix_states
+            state = opts.state
+            if not state:
+                available = get_dynamix_states(opts.dynamix)
+                if len(available) == 1:
+                    state = available[0]
+                    log.info(f"DynamX: auto-selected single state '{state}'")
+                else:
+                    raise ValueError(
+                        f"--state is required when the DynamX file contains multiple states: {available}"
+                    )
+            dexp_data, times_data, assignments_arr = read_dynamix(
+                opts.dynamix, state, opts.norm_method,
+                opts.d2o_perc, opts.input_time_unit or "min", "hr",
+            )
+            config["dexp"] = dexp_data
+            config["times"] = times_data
+            config["assignments"] = assignments_arr  # store array directly
+            config["dexp_file"] = None
+            config["assignments_file"] = None
+            config["dynamix_file"] = opts.dynamix
+            config["dynamix_state"] = state
+            config["norm_method"] = opts.norm_method
+            config["d2o_perc"] = opts.d2o_perc
+            config["input_time_unit"] = opts.input_time_unit or "min"
+            log.info(f"DynamX mode: loaded state '{opts.state}' from '{opts.dynamix}' "
+                     f"({dexp_data.shape[0]} peptides, {dexp_data.shape[1]} timepoints)")
+        elif opts.dexp:
             dexp_data, times_data = read_dexp(opts.dexp)
             config["dexp"] = dexp_data
             config["times"] = times_data
@@ -222,7 +260,7 @@ def main(argv):
             and config.get("assignments")
         )
         if _has_physics:
-            _assignments_arr = read_assignments(config["assignments"])
+            _assignments_arr = config["assignments"] if isinstance(config.get("assignments"), np.ndarray) else read_assignments(config["assignments"])
             _kint_arr, _ = calculate_kint_for_sequence(
                 config["res1"], config["resn"],
                 config["sequence"],
@@ -254,7 +292,7 @@ def main(argv):
         np.savetxt(interp_dexp_file, interp_output.T, fmt='%.6f')
         log.info(f"Interpolated dexp saved to {interp_dexp_file}")
 
-    assignments = read_assignments(config["assignments"])
+    assignments = config["assignments"] if isinstance(config.get("assignments"), np.ndarray) else read_assignments(config["assignments"])
 
     # Apply peptide exclusion filter if specified
     excluded_peptides = []
@@ -300,7 +338,7 @@ def main(argv):
     write_fitting_settings(
         output_path=settings_file,
         dexp_file=config.get("dexp_file"),
-        assignments_file=config.get("assignments"),
+        assignments_file=None if isinstance(config.get("assignments"), np.ndarray) else config.get("assignments"),
         sequence_file=config.get("sequence_file"),
         pfact_file=config.get("pfact"),
         weights_file=config.get("weights_file"),
@@ -326,6 +364,11 @@ def main(argv):
         excluded_peptides=excluded_peptides,
         interpolate=config.get("interpolate", False),
         kinetic_fill=config.get("kinetic_fill", False),
+        dynamix_file=config.get("dynamix_file"),
+        dynamix_state=config.get("dynamix_state"),
+        dynamix_norm_method=config.get("norm_method"),
+        dynamix_d2o_perc=config.get("d2o_perc"),
+        dynamix_input_time_unit=config.get("input_time_unit"),
     )
     log.info(f"Fitting settings written to {settings_file}")
 
