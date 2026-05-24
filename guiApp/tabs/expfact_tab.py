@@ -623,11 +623,18 @@ class ExpfactTab(QWidget):
         form.addRow("Sequence File (--seq):", hb_seq)
 
         # Align label columns across nested form layouts for a clean, professional UI
+        max_label_width = 180
         for lay in [form, legacy_form, dyn_form]:
             for row in range(lay.rowCount()):
                 item = lay.itemAt(row, QFormLayout.ItemRole.LabelRole)
                 if item and item.widget():
-                    item.widget().setMinimumWidth(180)
+                    max_label_width = max(max_label_width, item.widget().sizeHint().width())
+
+        for lay in [form, legacy_form, dyn_form]:
+            for row in range(lay.rowCount()):
+                item = lay.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                if item and item.widget():
+                    item.widget().setMinimumWidth(max_label_width)
 
         return group
 
