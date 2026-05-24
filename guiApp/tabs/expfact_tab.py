@@ -989,17 +989,7 @@ class ExpfactTab(QWidget):
     def _create_optimizer_group(self):
         """Creates the 'Optimizer Backend' group box."""
         group = QGroupBox("Optimizer Backend")
-        layout = QVBoxLayout(group)
-        self.scipy_radio = QRadioButton("Scipy")
-        self.torch_radio = QRadioButton("PyTorch (Entropy-SGD)")
-        self.scipy_radio.setChecked(True)
-        radio_hbox = QHBoxLayout()
-        radio_hbox.addWidget(self.scipy_radio)
-        radio_hbox.addWidget(self.torch_radio)
-        layout.addLayout(radio_hbox)
-
-        self.scipy_params_box = QGroupBox("Scipy Parameters")
-        scipy_form = QFormLayout(self.scipy_params_box)
+        scipy_form = QFormLayout(group)
 
         self.scipy_method_combo = QComboBox()
         self.scipy_method_combo.addItems(["trust-constr", "L-BFGS-B", "Powell"])
@@ -1015,71 +1005,7 @@ class ExpfactTab(QWidget):
         self.scipy_method_combo.currentTextChanged.connect(self._update_tolerance_default)
         # Update tolerance to match the default optimizer from settings
         self._update_tolerance_default(settings.default_optimizer)
-        layout.addWidget(self.scipy_params_box)
-
-        self._create_torch_params_box(layout)
-        self.torch_params_box.setVisible(False)
-        self.scipy_radio.toggled.connect(self.scipy_params_box.setVisible)
-        self.torch_radio.toggled.connect(self.torch_params_box.setVisible)
         return group
-
-    def _create_torch_params_box(self, parent_layout):
-        """Creates the group box for PyTorch parameters."""
-        self.torch_params_box = QGroupBox("PyTorch (Entropy-SGD) Parameters")
-        main_torch_layout = QVBoxLayout(self.torch_params_box)
-        basic_params_form = QFormLayout()
-        self.torch_n_outer_spin = QSpinBox()
-        self.torch_n_outer_spin.setRange(100, 100000)
-        self.torch_n_outer_spin.setValue(4000)
-        self.torch_L_spin = QSpinBox()
-        self.torch_L_spin.setRange(1, 100)
-        self.torch_L_spin.setValue(15)
-        self.torch_lr_spin = QDoubleSpinBox()
-        self.torch_lr_spin.setDecimals(4)
-        self.torch_lr_spin.setSingleStep(0.1)
-        self.torch_lr_spin.setValue(1.0)
-        self.torch_eta_spin = QDoubleSpinBox()
-        self.torch_eta_spin.setDecimals(4)
-        self.torch_eta_spin.setSingleStep(0.1)
-        self.torch_eta_spin.setValue(0.5)
-        self.torch_clip_spin = QDoubleSpinBox()
-        self.torch_clip_spin.setDecimals(2)
-        self.torch_clip_spin.setSingleStep(0.1)
-        self.torch_clip_spin.setValue(0.0)
-        self.torch_force_cpu_cb = QCheckBox("Force CPU (even if GPU available)")
-
-        basic_params_form.addRow("Outer Iterations:", self.torch_n_outer_spin)
-        basic_params_form.addRow("Langevin Steps (L):", self.torch_L_spin)
-        basic_params_form.addRow("Outer Learning Rate (η):", self.torch_lr_spin)
-        basic_params_form.addRow("Inner SGLD Step (η'):", self.torch_eta_spin)
-        basic_params_form.addRow("Gradient Clip Value:", self.torch_clip_spin)
-        basic_params_form.addRow(self.torch_force_cpu_cb)
-        main_torch_layout.addLayout(basic_params_form)
-
-        gamma_group = QGroupBox("Gamma (γ) Schedule")
-        gamma_layout = QFormLayout(gamma_group)
-        self.gamma_schedule_combo = QComboBox()
-        self.gamma_schedule_combo.addItems(["Fixed", "Hybrid Two-Phase", "Exponential", "Saturating"])
-        gamma_layout.addRow("Schedule:", self.gamma_schedule_combo)
-        self.fixed_box = self._create_fixed_gamma_box()
-        self.exp_box = self._create_exp_gamma_box()
-        self.sat_box = self._create_sat_gamma_box()
-        self.hybrid_box = self._create_hybrid_gamma_box()
-        gamma_layout.addWidget(self.fixed_box)
-        gamma_layout.addWidget(self.exp_box)
-        gamma_layout.addWidget(self.sat_box)
-        gamma_layout.addWidget(self.hybrid_box)
-        self.gamma_schedule_combo.currentTextChanged.connect(self._update_gamma_box_visibility)
-        self._update_gamma_box_visibility("Fixed")
-        main_torch_layout.addWidget(gamma_group)
-        parent_layout.addWidget(self.torch_params_box)
-
-    def _update_gamma_box_visibility(self, text):
-        """Shows/hides gamma schedule options based on combo box selection."""
-        self.fixed_box.setVisible(text == "Fixed")
-        self.exp_box.setVisible(text.startswith("Exponential"))
-        self.sat_box.setVisible(text.startswith("Saturating"))
-        self.hybrid_box.setVisible(text == "Hybrid Two-Phase")
 
     def _update_tolerance_default(self, method):
         """Updates tolerance default value based on selected optimizer method."""
@@ -1095,76 +1021,6 @@ class ExpfactTab(QWidget):
         new_optimizer = settings.default_optimizer
         self.scipy_method_combo.setCurrentText(new_optimizer)
         self._update_tolerance_default(new_optimizer)
-
-    def _create_fixed_gamma_box(self):
-        """Creates the UI for a fixed gamma value."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_fixed_spin = QDoubleSpinBox()
-        self.torch_gamma_fixed_spin.setDecimals(8)
-        self.torch_gamma_fixed_spin.setSingleStep(1e-6)
-        self.torch_gamma_fixed_spin.setValue(1e-5)
-        form.addRow("Fixed Gamma:", self.torch_gamma_fixed_spin)
-        return box
-
-    def _create_exp_gamma_box(self):
-        """Creates the UI for an exponential gamma schedule."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_exp_start = QDoubleSpinBox()
-        self.torch_gamma_exp_start.setDecimals(8)
-        self.torch_gamma_exp_start.setSingleStep(1e-7)
-        self.torch_gamma_exp_start.setValue(8e-6)
-        self.torch_gamma_exp_end = QDoubleSpinBox()
-        self.torch_gamma_exp_end.setDecimals(8)
-        self.torch_gamma_exp_end.setSingleStep(1e-6)
-        self.torch_gamma_exp_end.setValue(1.5e-5)
-        form.addRow("Start Gamma:", self.torch_gamma_exp_start)
-        form.addRow("End Gamma:", self.torch_gamma_exp_end)
-        return box
-
-    def _create_sat_gamma_box(self):
-        """Creates the UI for a saturating gamma schedule."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_sat_max = QDoubleSpinBox()
-        self.torch_gamma_sat_max.setDecimals(8)
-        self.torch_gamma_sat_max.setSingleStep(1e-6)
-        self.torch_gamma_sat_max.setValue(1.8e-5)
-        self.torch_gamma_sat_tau = QSpinBox()
-        self.torch_gamma_sat_tau.setRange(100, 10000)
-        self.torch_gamma_sat_tau.setValue(1200)
-        form.addRow("Gamma Max (γ_max):", self.torch_gamma_sat_max)
-        form.addRow("Time Constant (τ):", self.torch_gamma_sat_tau)
-        return box
-
-    def _create_hybrid_gamma_box(self):
-        """Creates the UI for a hybrid two-phase gamma schedule."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_h_p1_gamma = QDoubleSpinBox()
-        self.torch_gamma_h_p1_gamma.setDecimals(8)
-        self.torch_gamma_h_p1_gamma.setSingleStep(1e-7)
-        self.torch_gamma_h_p1_gamma.setValue(5e-6)
-        self.torch_gamma_h_p1_dur = QSpinBox()
-        self.torch_gamma_h_p1_dur.setRange(0, 100000)
-        self.torch_gamma_h_p1_dur.setValue(1000)
-        self.torch_gamma_h_p2_gamma = QDoubleSpinBox()
-        self.torch_gamma_h_p2_gamma.setDecimals(8)
-        self.torch_gamma_h_p2_gamma.setSingleStep(1e-6)
-        self.torch_gamma_h_p2_gamma.setValue(1.2e-5)
-        self.torch_gamma_h_trans = QSpinBox()
-        self.torch_gamma_h_trans.setRange(0, 100000)
-        self.torch_gamma_h_trans.setValue(500)
-        form.addRow("Phase 1 Gamma:", self.torch_gamma_h_p1_gamma)
-        form.addRow("Phase 1 Duration:", self.torch_gamma_h_p1_dur)
-        form.addRow("Phase 2 Gamma:", self.torch_gamma_h_p2_gamma)
-        form.addRow("Transition Steps:", self.torch_gamma_h_trans)
-        return box
 
     def _open_peptide_exclusion_dialog(self):
         """Open dialog to select peptides to exclude from fitting."""
@@ -1338,25 +1194,10 @@ class ExpfactTab(QWidget):
             self.expfact_rand_spin.setValue(rand_steps)
 
         # --- Optimizer backend ---
-        if config.get("use_torch"):
-            self.torch_radio.setChecked(True)
-            torch_opts = config.get("torch_opts", {})
-            if "n_outer" in torch_opts:
-                self.torch_n_outer_spin.setValue(int(torch_opts["n_outer"]))
-            if "L" in torch_opts:
-                self.torch_L_spin.setValue(int(torch_opts["L"]))
-            if "lr" in torch_opts:
-                self.torch_lr_spin.setValue(float(torch_opts["lr"]))
-            if "eta" in torch_opts:
-                self.torch_eta_spin.setValue(float(torch_opts["eta"]))
-            if "grad_clip_value" in torch_opts:
-                self.torch_clip_spin.setValue(float(torch_opts["grad_clip_value"]))
-        else:
-            self.scipy_radio.setChecked(True)
-            if config.get("method"):
-                self.scipy_method_combo.setCurrentText(config["method"])
-            if config.get("tolerance") is not None:
-                self.expfact_tol_spin.setValue(config["tolerance"])
+        if config.get("method"):
+            self.scipy_method_combo.setCurrentText(config["method"])
+        if config.get("tolerance") is not None:
+            self.expfact_tol_spin.setValue(config["tolerance"])
 
     def _on_reg_ann_toggled(self, checked: bool):
         """Enable/disable annealing buttons and fade out controlled widgets."""
@@ -1455,34 +1296,8 @@ class ExpfactTab(QWidget):
             exclude_str = ",".join(str(i) for i in self.excluded_peptide_indices)
             args.extend(["--exclude", exclude_str])
 
-        if self.scipy_radio.isChecked():
-            args.extend(["--method", self.scipy_method_combo.currentText()])
-            args.extend(["--tol", f"{self.expfact_tol_spin.value():.1e}"])
-        elif self.torch_radio.isChecked():
-            args.append("--torch")
-            if self.torch_force_cpu_cb.isChecked():
-                args.append("--force-cpu")
-
-            torch_opts = {
-                "n_outer": self.torch_n_outer_spin.value(),
-                "L": self.torch_L_spin.value(),
-                "lr": self.torch_lr_spin.value(),
-                "eta": self.torch_eta_spin.value(),
-                "grad_clip_value": self.torch_clip_spin.value()
-            }
-            schedule = self.gamma_schedule_combo.currentText()
-            if schedule == "Fixed":
-                torch_opts["gamma"] = self.torch_gamma_fixed_spin.value()
-            else:
-                scoping_dict = {}
-                if "Exponential" in schedule:
-                    scoping_dict = {"schedule": "exponential", "start": self.torch_gamma_exp_start.value(), "end": self.torch_gamma_exp_end.value()}
-                elif "Saturating" in schedule:
-                    scoping_dict = {"schedule": "saturating", "gamma_max": self.torch_gamma_sat_max.value(), "tau": self.torch_gamma_sat_tau.value()}
-                elif "Hybrid" in schedule:
-                    scoping_dict = {"schedule": "hybrid", "phase1_gamma": self.torch_gamma_h_p1_gamma.value(), "phase1_duration": self.torch_gamma_h_p1_dur.value(), "phase2_gamma": self.torch_gamma_h_p2_gamma.value(), "transition_steps": self.torch_gamma_h_trans.value()}
-                torch_opts["gamma_scoping"] = scoping_dict
-            args.extend(["--torch_opts", json.dumps(torch_opts)])
+        args.extend(["--method", self.scipy_method_combo.currentText()])
+        args.extend(["--tol", f"{self.expfact_tol_spin.value():.1e}"])
 
         # Add bounds from settings
         args.extend(["--lower-bound", str(settings.pfact_lower_bound)])

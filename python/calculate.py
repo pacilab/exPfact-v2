@@ -93,47 +93,27 @@ def fit_pfact(
     tol: float,
     weights: Optional[np.ndarray],
     *,
-    use_torch: bool = False,
-    torch_opts: Optional[dict] = None,
     method: str = 'L-BFGS-B',
     n_term_exclude: int = 1,
 ):
     """
-    Fit protection factors using either the scipy or PyTorch backend.
+    Fit protection factors using the scipy backend.
     """
+    log.info(f"Using scipy backend with {method} optimizer")
 
-    if not use_torch:
-        log.info(f"Using scipy backend with {method} optimizer")
-
-        # Different optimizers have different option names
-        if method == 'trust-constr':
-            options = {'xtol': tol, 'gtol': tol, 'verbose': 0, 'maxiter': 1_000_000_000}
-        elif method == 'Powell':
-            options = {'ftol': tol, 'disp': False, 'maxfev': 1_000_000_000, 'maxiter': 1_000_000_000}
-        else:
-            options = {'ftol': tol, 'disp': False, 'maxfun': 1_000_000_000, 'maxiter': 1_000_000_000}
-
-        result = optimize.minimize(
-            fun=cost_function, x0=init_array,
-            args=(dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude),
-            method=method, bounds=bounds,
-            options=options
-        )
-        log.info(f"  Scipy optimization complete: {result.message} (Final cost: {result.fun:.6f})")
-        return result
-    
+    # Different optimizers have different option names
+    if method == 'trust-constr':
+        options = {'xtol': tol, 'gtol': tol, 'verbose': 0, 'maxiter': 1_000_000_000}
+    elif method == 'Powell':
+        options = {'ftol': tol, 'disp': False, 'maxfev': 1_000_000_000, 'maxiter': 1_000_000_000}
     else:
-        
-        from torch_backend import fit_pfact_torch
-        
-        return fit_pfact_torch(
-            init_array=init_array,
-            dexpt=dexp,
-            times=time_points,
-            pep_map=assignments,
-            k_int=kint,
-            weights=weights,
-            bounds=bounds,
-            harmonic_term=harmonic_term,
-            torch_opts=torch_opts  # Pass the entire dictionary
-        )
+        options = {'ftol': tol, 'disp': False, 'maxfun': 1_000_000_000, 'maxiter': 1_000_000_000}
+
+    result = optimize.minimize(
+        fun=cost_function, x0=init_array,
+        args=(dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude),
+        method=method, bounds=bounds,
+        options=options
+    )
+    log.info(f"  Scipy optimization complete: {result.message} (Final cost: {result.fun:.6f})")
+    return result

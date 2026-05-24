@@ -1,7 +1,6 @@
 import os, sys, time, argparse, json, random
 from multiprocessing import Pool
 import numpy as np
-import torch
 
 from calc_dpred import calculate_dpred
 from calculate import cost_function, do_random_search, fit_pfact, PFACT_LOWER_BOUND, PFACT_UPPER_BOUND
@@ -42,14 +41,12 @@ def build_assignment_matrix(assignments_list, num_residues, n_term_exclude=1):
 
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
-        seq, res1, resn, use_torch, torch_opts, method='trust-constr', n_term_exclude=1,
+        seq, res1, resn, method='trust-constr', n_term_exclude=1,
         perturb_std=None, perturb_dist='normal', lower_bound=None, upper_bound=None,
         rep_num=1, seed=None):
     # Set random seeds at the start for reproducibility
     if seed is not None:
         np.random.seed(seed)
-        if use_torch:
-            torch.manual_seed(seed)
         log.info(f"Random seed set to {seed}")
 
     # Use provided bounds or fall back to defaults
@@ -58,8 +55,6 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     log.info(f"Using bounds: lower={pfact_lower}, upper={pfact_upper}")
 
     log.info(f"Running ExPfact, output name: {output_file}")
-    if use_torch:
-        log.info(f"Using PyTorch backend on device: {torch_opts.get('device', 'cpu')}")
 
     pfactor_filter = {x for ass in assignments for x in range(int(ass[1] + 1), int(ass[2]) + 1)}
     for ass in assignments:
@@ -85,11 +80,8 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
                         perturbation = np.random.uniform(-perturb_std, perturb_std)
                     init_array[i] = np.clip(init_array[i] + perturbation, pfact_lower, pfact_upper)
     bounds = [(pfact_lower, pfact_upper) if x >= 0 else (-1, -1) for x in init_array]
-    if use_torch:
-        assignment_arg = build_assignment_matrix(assignments, num_residues, n_term_exclude)
-    else:
-        assignment_arg = assignments
-    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, use_torch=use_torch, torch_opts=torch_opts, method=method, n_term_exclude=n_term_exclude)
+    assignment_arg = assignments
+    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, method=method, n_term_exclude=n_term_exclude)
     write_pfact(output_file, pfit.x)
     dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments, n_term_exclude)
     write_dpred(output_file, dpred_numpy, time_points)
@@ -120,9 +112,6 @@ def main(argv):
     parser.add_argument("--rep")
     parser.add_argument("--ncores")
     parser.add_argument("--method", type=str, default="trust-constr", help="Scipy optimizer method (trust-constr, L-BFGS-B, Powell, etc.)")
-    parser.add_argument("--torch", action="store_true", help="Use PyTorch Entropy-SGD optimiser")
-    parser.add_argument("--torch_opts", type=str, help="JSON string of Entropy-SGD hyper-params")
-    parser.add_argument("--force-cpu", action="store_true", help="Force CPU usage even if a GPU is available")
     parser.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default=1)")
     parser.add_argument("--perturb-std", type=float, default=None, help="Standard deviation for perturbing initial pfact values (requires --pfact)")
     parser.add_argument("--perturb-dist", type=str, choices=["normal", "uniform"], default="normal", help="Distribution for perturbation: 'normal' (Gaussian) or 'uniform' (default=normal)")
@@ -246,14 +235,7 @@ def main(argv):
             config["res1"] = 1
             config["resn"] = len(config["sequence"])
 
-    if opts:
-        config["use_torch"] = bool(opts.torch)
-        config["torch_opts"] = json.loads(opts.torch_opts) if opts.torch_opts else {}
-        config["force_cpu"] = bool(opts.force_cpu)
-    else:
-        config.setdefault("use_torch", False)
-        config.setdefault("torch_opts", {})
-        config.setdefault("force_cpu", False)
+    if not opts:
         config.setdefault("n_term_exclude", 1)
         config.setdefault("perturb_std", None)
         config.setdefault("perturb_dist", "normal")
@@ -264,16 +246,7 @@ def main(argv):
         config.setdefault("kinetic_fill", False)
 
 
-    if config["use_torch"]:
-        if not config["force_cpu"] and torch.cuda.is_available():
-            device = "cuda"
-            log.info("CUDA is available. The PyTorch backend will run on the GPU.")
-        else:
-            device = "cpu"
-            log.info("The PyTorch backend will run on the CPU.")
-        
 
-        config["torch_opts"].setdefault("device", device)
 
     if config.get("interpolate", False) and config.get("kinetic_fill", False):
         raise ValueError("Please choose only one missing-data fill method: --interpolate OR --kinetic-fill")
@@ -388,10 +361,8 @@ def main(argv):
         random_search_steps=config.get("random_search_steps", 0),
         perturb_std=config.get("perturb_std"),
         perturb_dist=config.get("perturb_dist", "normal"),
-        use_torch=config.get("use_torch", False),
         method=config.get("method", "trust-constr"),
         tolerance=config.get("tolerance", 1e-8),
-        torch_opts=config.get("torch_opts"),
         lower_bound=config.get("lower_bound"),
         upper_bound=config.get("upper_bound"),
         default_lower_bound=PFACT_LOWER_BOUND,
@@ -415,7 +386,7 @@ def main(argv):
             config.get("random_search_steps"), config.get("times"), config.get("harmonic_factor"),
             out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
             config.get("temperature"), config.get("sequence"), config.get("res1"),
-            config.get("resn"), config.get("use_torch"), config.get("torch_opts"),
+            config.get("resn"),
             config.get("method", "trust-constr"), config.get("n_term_exclude", 1),
             config.get("perturb_std"), config.get("perturb_dist", "normal"),
             config.get("lower_bound"), config.get("upper_bound"),
@@ -424,8 +395,6 @@ def main(argv):
 
     tic = time.time()
     log.info("ExPfact starts")
-    if config["use_torch"] and config["torch_opts"].get("device") == "cuda":
-        torch.multiprocessing.set_start_method('spawn', force=True)
 
     with Pool(config["n_cores"], initializer=init_worker) as pool:
         results = pool.starmap(run, args)

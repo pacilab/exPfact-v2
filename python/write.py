@@ -130,10 +130,8 @@ def write_fitting_settings(
     random_search_steps: int,
     perturb_std: Optional[float],
     perturb_dist: str,
-    use_torch: bool,
     method: str,
     tolerance: float,
-    torch_opts: Optional[Dict[str, Any]],
     lower_bound: Optional[float],
     upper_bound: Optional[float],
     default_lower_bound: float,
@@ -186,14 +184,10 @@ def write_fitting_settings(
         Standard deviation for perturbation.
     perturb_dist : str
         Distribution for perturbation ('normal' or 'uniform').
-    use_torch : bool
-        Whether PyTorch backend is used.
     method : str
         SciPy optimizer method.
     tolerance : float
         Optimizer tolerance.
-    torch_opts : Optional[Dict[str, Any]]
-        PyTorch optimizer options.
     lower_bound : Optional[float]
         User-specified lower bound for ln(P).
     upper_bound : Optional[float]
@@ -285,20 +279,9 @@ def write_fitting_settings(
 
         # Optimizer Section
         f.write("[OPTIMIZER]\n")
-        if use_torch:
-            f.write("Backend: pytorch\n")
-            if torch_opts:
-                f.write(f"Device: {torch_opts.get('device', 'cpu')}\n")
-                f.write(f"n_outer: {torch_opts.get('n_outer', 'default')}\n")
-                f.write(f"L: {torch_opts.get('L', 'default')}\n")
-                f.write(f"lr: {torch_opts.get('lr', 'default')}\n")
-                f.write(f"eta: {torch_opts.get('eta', 'default')}\n")
-                f.write(f"grad_clip_value: {torch_opts.get('grad_clip_value', 'default')}\n")
-                f.write(f"gamma schedule: {torch_opts.get('gamma_schedule', 'default')}\n")
-        else:
-            f.write("Backend: scipy\n")
-            f.write(f"Method: {method}\n")
-            f.write(f"Tolerance: {tolerance}\n")
+        f.write("Backend: scipy\n")
+        f.write(f"Method: {method}\n")
+        f.write(f"Tolerance: {tolerance}\n")
         f.write("\n")
 
         # Bounds Section
