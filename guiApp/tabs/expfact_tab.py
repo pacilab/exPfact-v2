@@ -538,6 +538,7 @@ class ExpfactTab(QWidget):
 
         self.expfact_dexp_edit = QLineEdit()
         hb_dexp = QHBoxLayout()
+        hb_dexp.setContentsMargins(0, 0, 0, 0)
         hb_dexp.addWidget(self.expfact_dexp_edit)
         browse_dexp_btn = QPushButton("Browse...")
         browse_dexp_btn.clicked.connect(self._browse_dexp_file)
@@ -547,6 +548,7 @@ class ExpfactTab(QWidget):
 
         self.expfact_ass_edit = QLineEdit()
         hb_ass = QHBoxLayout()
+        hb_ass.setContentsMargins(0, 0, 0, 0)
         hb_ass.addWidget(self.expfact_ass_edit)
         browse_ass_btn = QPushButton("Browse...")
         browse_ass_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_ass_edit, "Assignments File"))
@@ -563,6 +565,7 @@ class ExpfactTab(QWidget):
 
         self.dynamix_csv_edit = QLineEdit()
         hb_csv = QHBoxLayout()
+        hb_csv.setContentsMargins(0, 0, 0, 0)
         hb_csv.addWidget(self.dynamix_csv_edit)
         browse_csv_btn = QPushButton("Browse...")
         browse_csv_btn.clicked.connect(self._browse_dynamix_file)
@@ -612,6 +615,7 @@ class ExpfactTab(QWidget):
         # --- Sequence (always visible, needed in both modes) ---
         self.expfact_seq_edit = QLineEdit()
         hb_seq = QHBoxLayout()
+        hb_seq.setContentsMargins(0, 0, 0, 0)
         hb_seq.addWidget(self.expfact_seq_edit)
         browse_seq_btn = QPushButton("Browse...")
         browse_seq_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_seq_edit, "Sequence File"))
