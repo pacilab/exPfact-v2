@@ -496,7 +496,7 @@ class ExpfactTab(QWidget):
 
         input_group = self._create_input_group()
         general_group = self._create_general_group()
-        init_group = self._create_init_group()
+        self.init_group = self._create_init_group()
         optimizer_group = self._create_optimizer_group()
 
         run_button = QPushButton("Run ExPfact Fitting")
@@ -505,7 +505,7 @@ class ExpfactTab(QWidget):
 
         main_layout.addWidget(input_group)
         main_layout.addWidget(general_group)
-        main_layout.addWidget(init_group)
+        main_layout.addWidget(self.init_group)
         main_layout.addWidget(optimizer_group)
         main_layout.addWidget(run_button)
         main_layout.addStretch()
@@ -831,6 +831,26 @@ class ExpfactTab(QWidget):
 
         form.addRow("Temperature (--temp, K):", self.expfact_temp_spin)
         form.addRow("pH (--pH):", self.expfact_ph_spin)
+
+        self.reg_ann_cb  = QCheckBox("Enable")
+        self.reg_ann_btn = QPushButton("Configure")
+        self.reg_ann_btn.setEnabled(False)
+        self.reg_ann_load_btn = QPushButton("Load Existing...")
+        self.reg_ann_load_btn.setEnabled(False)
+        self.reg_ann_status = QLabel("Not configured")
+        self.reg_ann_status.setEnabled(False)
+        self._anneal_config_path = None   # set by dialog on save or load
+        self.reg_ann_cb.toggled.connect(self._on_reg_ann_toggled)
+        self.reg_ann_btn.clicked.connect(self._open_reg_annealing_dialog)
+        self.reg_ann_load_btn.clicked.connect(self._load_anneal_config)
+        reg_ann_row = QHBoxLayout()
+        reg_ann_row.addWidget(self.reg_ann_cb)
+        reg_ann_row.addWidget(self.reg_ann_btn)
+        reg_ann_row.addWidget(self.reg_ann_load_btn)
+        reg_ann_row.addWidget(self.reg_ann_status)
+        reg_ann_row.addStretch()
+        form.addRow("Regularization Annealing:", reg_ann_row)
+
         form.addRow("Harmonic Penalty (--harm):", self.expfact_penalty_spin)
         form.addRow("Replicates (--rep):", self.expfact_rep_spin)
         form.addRow("Number of Cores (--ncores):", self.expfact_ncores_spin)
@@ -1319,6 +1339,33 @@ class ExpfactTab(QWidget):
             if config.get("tolerance") is not None:
                 self.expfact_tol_spin.setValue(config["tolerance"])
 
+    def _on_reg_ann_toggled(self, checked: bool):
+        """Enable/disable annealing buttons and fade out controlled widgets."""
+        self.reg_ann_btn.setEnabled(checked)
+        self.reg_ann_load_btn.setEnabled(checked)
+        self.reg_ann_status.setEnabled(checked)
+        self.expfact_penalty_spin.setEnabled(not checked)
+        self.expfact_rep_spin.setEnabled(not checked)
+        self.init_group.setEnabled(not checked)
+
+    def _open_reg_annealing_dialog(self):
+        """Open the Regularization Annealing configuration dialog."""
+        from widgets.regularization_annealing_dialog import RegularizationAnnealingDialog
+        dlg = RegularizationAnnealingDialog(parent=self)
+        if dlg.exec() and self._anneal_config_path:
+            self.reg_ann_status.setText(Path(self._anneal_config_path).name)
+
+    def _load_anneal_config(self):
+        """Browse for an existing annealing config JSON file."""
+        path, _ = QFileDialog.getOpenFileName(
+            self, "Load Annealing Config", str(Path(self._anneal_config_path).parent)
+            if self._anneal_config_path else "",
+            "JSON Files (*.json)"
+        )
+        if path:
+            self._anneal_config_path = path
+            self.reg_ann_status.setText(Path(path).name)
+
     def _run_expfact_fitting(self):
         """Gathers settings and tells the main window to run the script."""
         n_term_exclude = 1 if self.n_term_exclude_1_radio.isChecked() else 2
@@ -1421,5 +1468,13 @@ class ExpfactTab(QWidget):
         # Add bounds from settings
         args.extend(["--lower-bound", str(settings.pfact_lower_bound)])
         args.extend(["--upper-bound", str(settings.pfact_upper_bound)])
+
+        # Regularization annealing: add --anneal-config if enabled
+        if self.reg_ann_cb.isChecked():
+            if not self._anneal_config_path:
+                QMessageBox.warning(self, "Annealing Not Configured",
+                                    "Please click 'Configure' to set up annealing stages first.")
+                return
+            args.extend(["--anneal-config", self._anneal_config_path])
 
         self.main_window._run_script("exPfact.py", args)

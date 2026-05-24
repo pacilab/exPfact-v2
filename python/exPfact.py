@@ -136,7 +136,7 @@ def main(argv):
     parser.add_argument("--norm_method", choices=["1", "2", "3"], default=None, help="Normalization method for DynamX: 1=theoretical MaxUptake×D2O%%, 2=fully deuterated reference, 3=no normalization (raw Da)")
     parser.add_argument("--d2o_perc", type=float, default=None, help="D2O%% of labeling buffer (required for --norm_method 1)")
     parser.add_argument("--input_time_unit", choices=["sec", "min", "hr"], default="min", help="Time unit in DynamX CSV (default: min)")
-
+    parser.add_argument("--anneal-config", type=str, default=None, help="Path to annealing stages JSON. Runs multi-stage regularization annealing pipeline instead of a single fit.")
 
     if len(argv) > 0 and argv[0].endswith(".json"):
         with open(argv[0], 'r') as f:
@@ -160,6 +160,41 @@ def main(argv):
             config["resn"] = len(config["sequence"])
     else:
         opts = parser.parse_args(argv)
+
+        if opts.anneal_config:
+            from regularizationAnnealing import run_pipeline as _anneal_pipeline
+            with open(opts.anneal_config) as _f:
+                _anneal_cfg = json.load(_f)
+            _full_cfg = {
+                "base_dir":      _anneal_cfg["base_dir"],
+                "stages":        _anneal_cfg["stages"],
+                "out_prefix":    opts.out or "run_",
+                "seq":           opts.seq,
+                "temp":          float(opts.temp) if opts.temp else None,
+                "pH":            float(opts.pH) if opts.pH else None,
+                "method":        opts.method or "L-BFGS-B",
+                "ncores":        int(opts.ncores) if opts.ncores else 1,
+                "n_term_exclude": int(opts.n_term_exclude),
+                "tol":           float(opts.tol) if opts.tol else 1e-8,
+                "lower_bound":   opts.lower_bound,
+                "upper_bound":   opts.upper_bound,
+            }
+            if opts.exclude:
+                _full_cfg["exclude"] = opts.exclude
+            if opts.dynamix:
+                _full_cfg["dynamix"]         = opts.dynamix
+                _full_cfg["norm_method"]     = opts.norm_method
+                _full_cfg["state"]           = opts.state
+                _full_cfg["d2o_perc"]        = opts.d2o_perc
+                _full_cfg["input_time_unit"] = opts.input_time_unit or "min"
+            else:
+                if opts.dexp:
+                    _full_cfg["dexp"] = opts.dexp
+                if opts.ass:
+                    _full_cfg["ass"]  = opts.ass
+            _anneal_pipeline(_full_cfg)
+            return
+
         config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, "interpolate": opts.interpolate, "kinetic_fill": opts.kinetic_fill, }
         # Store file paths for settings export
         config["dexp_file"] = opts.dexp
