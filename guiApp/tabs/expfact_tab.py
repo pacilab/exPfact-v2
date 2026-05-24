@@ -523,11 +523,11 @@ class ExpfactTab(QWidget):
         mode_widget = QWidget()
         mode_layout = QHBoxLayout(mode_widget)
         mode_layout.setContentsMargins(0, 0, 0, 0)
-        self.legacy_mode_radio = QRadioButton("Legacy (.dexp + .ass)")
         self.dynamix_mode_radio = QRadioButton("DynamX CSV")
-        self.legacy_mode_radio.setChecked(True)
-        mode_layout.addWidget(self.legacy_mode_radio)
+        self.legacy_mode_radio = QRadioButton("Legacy (.dexp + .ass)")
+        self.dynamix_mode_radio.setChecked(True)
         mode_layout.addWidget(self.dynamix_mode_radio)
+        mode_layout.addWidget(self.legacy_mode_radio)
         mode_layout.addStretch()
         form.addRow("Input Mode:", mode_widget)
 
@@ -554,6 +554,7 @@ class ExpfactTab(QWidget):
         legacy_form.addRow("Assignments File (--ass):", hb_ass)
 
         form.addRow(self._legacy_input_panel)
+        self._legacy_input_panel.setVisible(False)
 
         # --- DynamX panel ---
         self._dynamix_input_panel = QWidget()
@@ -603,7 +604,7 @@ class ExpfactTab(QWidget):
         dyn_form.addRow("Input Time Unit:", self.dynamix_time_unit_combo)
 
         form.addRow(self._dynamix_input_panel)
-        self._dynamix_input_panel.setVisible(False)
+        self._dynamix_input_panel.setVisible(True)
 
         # Connect mode toggles
         self.legacy_mode_radio.toggled.connect(self._toggle_input_mode)
@@ -616,6 +617,13 @@ class ExpfactTab(QWidget):
         browse_seq_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_seq_edit, "Sequence File"))
         hb_seq.addWidget(browse_seq_btn)
         form.addRow("Sequence File (--seq):", hb_seq)
+
+        # Align label columns across nested form layouts for a clean, professional UI
+        for lay in [form, legacy_form, dyn_form]:
+            for row in range(lay.rowCount()):
+                item = lay.itemAt(row, QFormLayout.ItemRole.LabelRole)
+                if item and item.widget():
+                    item.widget().setMinimumWidth(180)
 
         return group
 

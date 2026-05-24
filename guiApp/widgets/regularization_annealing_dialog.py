@@ -22,8 +22,8 @@ from settings_manager import settings
 
 # ── Default values ────────────────────────────────────────────────────────────
 
-_DEFAULT_HARM = [0.1, 1e-3, 1e-6, 1e-8, 1e-10]   # indexed by stage position (0-based)
-_DEFAULT_STD  = [None, 1.0, 1.5, 2.0, 2.5]
+_DEFAULT_HARM = [1e-6, 1e-8, 1e-10, 1e-12, 1e-14]   # indexed by stage position (0-based)
+_DEFAULT_STD  = [None, 1.5, 1.5, 2.0, 2.5]
 _DEFAULT_REP  = 100
 _DEFAULT_TOP  = 50.0
 _DEFAULT_RAND = 10000
@@ -44,7 +44,7 @@ def _default_std(stage_idx: int) -> float | None:
         return None
     if stage_idx < len(_DEFAULT_STD):
         return _DEFAULT_STD[stage_idx]
-    return 2.0
+    return 2.5
 
 
 # ── Dialog ────────────────────────────────────────────────────────────────────
@@ -183,7 +183,8 @@ class RegularizationAnnealingDialog(QDialog):
             harm_spin.setDecimals(10)
             harm_spin.setSingleStep(1e-7)
             harm_spin.setRange(0.0, 100.0)
-            if i < len(saved) and saved[i]["harm"] is not None:
+            was_last_stage = (i == len(saved) - 1)
+            if i < len(saved) and saved[i]["harm"] is not None and not (was_last_stage and not is_last):
                 harm_spin.setValue(saved[i]["harm"])
             else:
                 harm_spin.setValue(_default_harm(i, n_stages))
