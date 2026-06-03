@@ -2,21 +2,27 @@ import os, sys, time, argparse, json, random
 from multiprocessing import Pool
 import numpy as np
 
-from calc_dpred import calculate_dpred
-from calculate import cost_function, do_random_search, fit_pfact, PFACT_LOWER_BOUND, PFACT_UPPER_BOUND
+from calc_dpred import calculate_dpred, calculate_dpred_bx
+from calculate import (
+    cost_function, do_random_search, fit_pfact,
+    fit_pfact_bx_maxd, fit_pfact_bx_joint, fit_global_tau, solve_tau_maxd,
+    PFACT_LOWER_BOUND, PFACT_UPPER_BOUND, TAU_LOWER_BOUND, TAU_UPPER_BOUND,
+)
 from kint import calculate_kint_for_sequence
+from kback import build_kback_matrix
 from read import (
     read_assignments,
     read_configuration,
     read_dexp,
     read_fitting_settings,
+    read_maxd,
     read_pfact,
     read_seq,
     filter_peptides,
     interpolate_dexp,
     fill_dexp_kinetic_1phase,
 )
-from write import write_diff, write_dpred, write_pfact, write_fitting_settings
+from write import write_diff, write_dpred, write_pfact, write_fitting_settings, write_tau, write_bx_pct
 from logger import log
 
 def init_worker():
@@ -39,11 +45,156 @@ def build_assignment_matrix(assignments_list, num_residues, n_term_exclude=1):
             pep_map[i, start_res_idx:end_res_idx] = 1.0
     return pep_map
 
+def run_bx(base_dir, dexp, assignments, pfact, random_steps, time_points,
+           harmonic_term, output_file, tolerance, weights, pH, temperature,
+           seq, res1, resn, method, n_term_exclude,
+           perturb_std, perturb_dist, lower_bound, upper_bound,
+           bx_mode, quench_pH, quench_temp, maxd, maxd_source,
+           rep_num, seed, kint_reference="PDLA",
+           tau_lower=None, tau_upper=None, base_output=None):
+    """
+    BX-corrected fit. Mirrors run() but uses absolute-uptake forward model
+    (calculate_dpred_bx) and writes .tau + .bx_pct outputs.
+
+    bx_mode : "maxd" or "joint"
+    maxd    : 1-D array of per-peptide MaxD uptake (Da), or None for joint mode.
+    """
+    if seed is not None:
+        np.random.seed(seed)
+        log.info(f"[BX] Random seed set to {seed}")
+
+    pfact_lower = lower_bound if lower_bound is not None else PFACT_LOWER_BOUND
+    pfact_upper = upper_bound if upper_bound is not None else PFACT_UPPER_BOUND
+    tau_lo = tau_lower if tau_lower is not None else TAU_LOWER_BOUND
+    tau_hi = tau_upper if tau_upper is not None else TAU_UPPER_BOUND
+    log.info(f"[BX] Bounds: lnP in ({pfact_lower}, {pfact_upper}); "
+             f"tau in ({tau_lo}, {tau_hi})")
+    log.info(f"[BX] Strategy: {bx_mode}; quench pH={quench_pH}, T={quench_temp} K")
+    log.info(f"[BX] Running ExPfact (BX), output name: {output_file}")
+
+    pfactor_filter = {x for ass in assignments for x in range(int(ass[1] + 1), int(ass[2]) + 1)}
+    for ass in assignments:
+        if ass[1] < min(pfactor_filter, default=1):
+            pfactor_filter.add(ass[1])
+
+    kint, prolines = calculate_kint_for_sequence(res1, resn, seq, temperature, pH, reference=kint_reference)
+    num_residues = len(kint)
+
+    # Build kback matrix at quench conditions.
+    kback = build_kback_matrix(seq, assignments, quench_temp, quench_pH)
+    log.info(f"[BX] kback matrix built: shape {kback.shape}")
+
+    # Initial lnP (same logic as the legacy run).
+    if not pfact:
+        if random_steps:
+            rand_output = do_random_search(
+                kint, random_steps, pfactor_filter, dexp, time_points, assignments,
+                0.0, prolines, weights, n_term_exclude,
+                seed=seed, lower_bound=pfact_lower, upper_bound=pfact_upper,
+            )
+            init_array = rand_output[min(rand_output.keys())]
+        else:
+            init_array = [1 if i not in prolines or i == 0 or i + 1 in pfactor_filter else -1
+                          for i in range(num_residues)]
+    else:
+        init_array = read_pfact(pfact)
+        if perturb_std is not None:
+            log.info(f"[BX] Perturbing initial pfact (std={perturb_std}, dist={perturb_dist})")
+            for i in range(len(init_array)):
+                if init_array[i] >= 0:
+                    if perturb_dist == "normal":
+                        perturbation = np.random.normal(0, perturb_std)
+                    else:
+                        perturbation = np.random.uniform(-perturb_std, perturb_std)
+                    init_array[i] = np.clip(init_array[i] + perturbation, pfact_lower, pfact_upper)
+
+    init_array = np.asarray(init_array, dtype=float)
+    bounds_lnP = [(pfact_lower, pfact_upper) if x >= 0 else (-1, -1) for x in init_array]
+
+    # --- Strategy dispatch ---
+    if bx_mode == "maxd":
+        if maxd is None:
+            raise ValueError("BX mode 'maxd' requires a MaxD array (--maxd) or a fallback source.")
+        if len(maxd) != len(assignments):
+            raise ValueError(
+                f"MaxD length ({len(maxd)}) does not match number of peptides ({len(assignments)})."
+            )
+        # For the last-timepoint fallback, default missing-data tau to 0 (no BX);
+        # for an explicit file, pin to the upper bound (conservative).
+        nan_default = "zero" if maxd_source == "last_timepoint" else "upper"
+        tau = solve_tau_maxd(
+            np.asarray(maxd, dtype=float), kback, assignments, n_term_exclude,
+            tau_lower=tau_lo, tau_upper=tau_hi,
+            nan_default=nan_default,
+        )
+        log.info(
+            f"[BX] MaxD pre-fit (source={maxd_source}): tau range "
+            f"[{tau.min():.4e}, {tau.max():.4e}] hr (median {np.median(tau):.4e} hr)"
+        )
+        pfit = fit_pfact_bx_maxd(
+            init_array, tau, dexp, time_points, assignments,
+            harmonic_term, kint, kback, bounds_lnP, tolerance, weights,
+            method=method, n_term_exclude=n_term_exclude,
+        )
+        lnP_final = pfit.x
+        tau_final = tau
+
+    elif bx_mode == "joint":
+        # Seed all tau with a single global value first.
+        log.info("[BX] Joint mode: pre-fitting a single global tau as seed")
+        _, tau_global = fit_global_tau(
+            init_array, dexp, time_points, assignments, kint, kback,
+            bounds_lnP, weights, tol=max(tolerance, 1e-6),
+            n_term_exclude=n_term_exclude, method="L-BFGS-B",
+            tau_lower=tau_lo, tau_upper=tau_hi,
+        )
+        log.info(f"[BX] Global tau seed: {tau_global:.4e} hr")
+        init_tau = np.full(len(assignments), tau_global, dtype=float)
+        pfit, n_residues = fit_pfact_bx_joint(
+            init_array, init_tau, dexp, time_points, assignments,
+            harmonic_term, kint, kback, bounds_lnP, tolerance, weights,
+            method=method, n_term_exclude=n_term_exclude,
+            tau_lower=tau_lo, tau_upper=tau_hi,
+        )
+        lnP_final = pfit.x[:n_residues]
+        tau_final = pfit.x[n_residues:]
+    else:
+        raise ValueError(f"Unknown bx_mode: {bx_mode!r} (expected 'maxd' or 'joint')")
+
+    # --- Outputs ---
+    write_pfact(output_file, lnP_final)
+    # tau and bx_pct are the same across replicates (MaxD mode) or per-replicate
+    # but only written once using the base output name to avoid N identical copies.
+    if rep_num == 1:
+        tau_out = base_output if base_output is not None else output_file
+        write_tau(tau_out, tau_final)
+        write_bx_pct(tau_out, tau_final, kback, assignments, n_term_exclude=n_term_exclude)
+
+    dpred_da = calculate_dpred_bx(
+        np.asarray(lnP_final, dtype=float),
+        np.asarray(tau_final, dtype=float),
+        time_points, kint, kback, assignments, n_term_exclude,
+    )
+    write_dpred(output_file, dpred_da, time_points)
+    write_diff(output_file, dpred_da, dexp)
+
+    # Cost summaries (absolute-Da residuals).
+    from calculate import calculate_rms, harmonic_score
+    rms_no_harm = calculate_rms(dpred_da, dexp, len(assignments), weights)
+    score_harm = rms_no_harm + (
+        harmonic_score(list(lnP_final), harmonic_term, n=len(lnP_final))
+        if harmonic_term > 0 else 0.0
+    )
+    print(f"[BX] Final cost (with harm, Da^2): {score_harm}")
+    print(f"[BX] Final cost (no harm,   Da^2): {rms_no_harm}")
+    return (rep_num, score_harm, rms_no_harm)
+
+
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
         seq, res1, resn, method='trust-constr', n_term_exclude=1,
         perturb_std=None, perturb_dist='normal', lower_bound=None, upper_bound=None,
-        rep_num=1, seed=None):
+        rep_num=1, seed=None, kint_reference="PDLA"):
     # Set random seeds at the start for reproducibility
     if seed is not None:
         np.random.seed(seed)
@@ -60,7 +211,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     for ass in assignments:
         if ass[1] < min(pfactor_filter, default=1):
             pfactor_filter.add(ass[1])
-    kint, prolines = calculate_kint_for_sequence(res1, resn, seq, temperature, pH)
+    kint, prolines = calculate_kint_for_sequence(res1, resn, seq, temperature, pH, reference=kint_reference)
     num_residues = len(kint)
     if not pfact:
         if random_steps:
@@ -126,6 +277,14 @@ def main(argv):
     parser.add_argument("--d2o_perc", type=float, default=None, help="D2O%% of labeling buffer (required for --norm_method 1)")
     parser.add_argument("--input_time_unit", choices=["sec", "min", "hr"], default="min", help="Time unit in DynamX CSV (default: min)")
     parser.add_argument("--anneal-config", type=str, default=None, help="Path to annealing stages JSON. Runs multi-stage regularization annealing pipeline instead of a single fit.")
+    parser.add_argument("--bx-correct", action="store_true", help="Enable back-exchange correction (Eq. 7 of exPfact 2.0). Requires absolute-uptake input (raw Da).")
+    parser.add_argument("--bx-mode", choices=["auto", "maxd", "joint"], default="auto", help="BX strategy. 'maxd' uses a MaxD pre-fit: if --maxd is given it is used, otherwise the LAST TIMEPOINT of dexp is used as an approximate MaxD substitute (overestimates tau for protected regions). 'joint' fits tau jointly with lnP (no MaxD needed). 'auto' (default) = 'maxd'.")
+    parser.add_argument("--quench-ph", type=float, default=2.5, help="Quench pH for back-exchange rate calculation (default: 2.5).")
+    parser.add_argument("--quench-temp", type=float, default=273.15, help="Quench temperature in Kelvin (default: 273.15 = 0 degC).")
+    parser.add_argument("--maxd", type=str, default=None, help="Path to a MaxD file (one absolute-uptake value per peptide, in Da, matching .dexp row order). Optional: if omitted in maxd mode, the last labeled timepoint of dexp is used as an approximate MaxD substitute.")
+    parser.add_argument("--tau-lower", type=float, default=None, help=f"Lower bound for tau (back-exchange time, in hours). Default: {TAU_LOWER_BOUND} hr.")
+    parser.add_argument("--tau-upper", type=float, default=None, help=f"Upper bound for tau (back-exchange time, in hours). Default: {TAU_UPPER_BOUND} hr. For a standard LC/MS pipeline of 15 min, 0.5 is a physically realistic ceiling.")
+    parser.add_argument("--kint-reference", choices=["PDLA", "3Ala"], default="PDLA", help="Reference model for kint calculation. 'PDLA' (default) uses Nguyen 2018 corrected rates. '3Ala' uses the older Bai 1993 alanine-tripeptide rates.")
 
     if len(argv) > 0 and argv[0].endswith(".json"):
         with open(argv[0], 'r') as f:
@@ -181,10 +340,30 @@ def main(argv):
                     _full_cfg["dexp"] = opts.dexp
                 if opts.ass:
                     _full_cfg["ass"]  = opts.ass
+            if opts.bx_correct:
+                _full_cfg["bx_correct"]  = True
+                _full_cfg["bx_mode"]     = opts.bx_mode or "maxd"
+                _full_cfg["quench_ph"]   = float(opts.quench_ph)
+                _full_cfg["quench_temp"] = float(opts.quench_temp)
+                if opts.maxd:
+                    _full_cfg["maxd"] = opts.maxd
+                if opts.tau_lower is not None:
+                    _full_cfg["tau_lower"] = opts.tau_lower
+                if opts.tau_upper is not None:
+                    _full_cfg["tau_upper"] = opts.tau_upper
             _anneal_pipeline(_full_cfg)
             return
 
-        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, "interpolate": opts.interpolate, "kinetic_fill": opts.kinetic_fill, }
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, "interpolate": opts.interpolate, "kinetic_fill": opts.kinetic_fill,
+                   "bx_correct": bool(opts.bx_correct),
+                   "bx_mode": opts.bx_mode,
+                   "quench_pH": float(opts.quench_ph),
+                   "quench_temp": float(opts.quench_temp),
+                   "maxd_file": opts.maxd,
+                   "tau_lower": opts.tau_lower,
+                   "tau_upper": opts.tau_upper,
+                   "kint_reference": opts.kint_reference,
+                 }
         # Store file paths for settings export
         config["dexp_file"] = opts.dexp
         config["weights_file"] = opts.weights
@@ -244,6 +423,66 @@ def main(argv):
         config.setdefault("exclude", None)
         config.setdefault("interpolate", False)
         config.setdefault("kinetic_fill", False)
+        config.setdefault("bx_correct", False)
+        config.setdefault("bx_mode", "auto")
+        config.setdefault("quench_pH", 2.5)
+        config.setdefault("quench_temp", 273.15)
+        config.setdefault("maxd_file", None)
+        config.setdefault("tau_lower", None)
+        config.setdefault("tau_upper", None)
+        config.setdefault("kint_reference", "PDLA")
+
+    # ---------------- Back-exchange (BX) validation ----------------
+    if config.get("bx_correct", False):
+        # BX must use raw Da input (norm_method=3 in DynamX mode).
+        nm = config.get("norm_method")
+        if nm is not None and str(nm) != "3":
+            raise ValueError(
+                f"--bx-correct requires raw-Da input (--norm_method 3). "
+                f"Got --norm_method {nm}, which assumes a pre-applied BX correction "
+                f"and would lead to double-counting."
+            )
+        # Resolve auto -> maxd (since we now extract the last time point if no file is given).
+        if config.get("bx_mode", "auto") == "auto":
+            config["bx_mode"] = "maxd"
+            log.info(f"[BX] auto-selected mode: {config['bx_mode']}")
+
+        if config["bx_mode"] == "maxd":
+            if config.get("maxd_file"):
+                config["maxd"] = read_maxd(config["maxd_file"])
+                config["maxd_source"] = "file"
+                log.info(f"[BX] Loaded MaxD: {len(config['maxd'])} peptides from {config['maxd_file']}")
+            else:
+                # Last-timepoint approximation. This is the convention used by
+                # DynamX norm_method=2; it overestimates tau where protection
+                # has not yet equilibrated at the longest exposure time.
+                log.warning(
+                    "[BX] No MaxD file supplied. Using the LAST TIMEPOINT of dexp "
+                    "as a MaxD substitute. NOTE: this is an approximation that "
+                    "overestimates tau for highly-protected peptides where "
+                    "forward exchange has not yet saturated at the longest "
+                    "labeling time. Provide --maxd for an accurate fit."
+                )
+                config["maxd"] = np.copy(config["dexp"][:, -1])
+                # NaN at the last timepoint -> peptide has no MaxD signal; tau=0.
+                n_nan = int(np.isnan(config["maxd"]).sum())
+                if n_nan:
+                    log.warning(
+                        f"[BX] {n_nan} peptide(s) have NaN at the last timepoint; "
+                        f"tau will be set to 0 (no BX assumed) for those."
+                    )
+                config["dexp"] = config["dexp"][:, :-1]
+                config["times"] = config["times"][:-1]
+                if config.get("weights") is not None:
+                    config["weights"] = config["weights"][:, :-1]
+                config["maxd_source"] = "last_timepoint"
+                log.info(
+                    f"[BX] MaxD set from last time point. "
+                    f"Remaining timepoints used for kinetic fit: {len(config['times'])}"
+                )
+        else:
+            config["maxd"] = None
+            config["maxd_source"] = None
 
 
 
@@ -273,6 +512,7 @@ def main(argv):
                 config["res1"], config["resn"],
                 config["sequence"],
                 config["temperature"], config["pH"],
+                reference=config.get("kint_reference", "PDLA"),
             )
             log.info("Kinetic fill: using kint constraints (A <= 1, k <= kint_peptide_avg)")
         else:
@@ -375,29 +615,55 @@ def main(argv):
         dynamix_norm_method=config.get("norm_method"),
         dynamix_d2o_perc=config.get("d2o_perc"),
         dynamix_input_time_unit=config.get("input_time_unit"),
+        bx_correct=config.get("bx_correct", False),
+        bx_mode=config.get("bx_mode") if config.get("bx_correct") else None,
+        quench_pH=config.get("quench_pH") if config.get("bx_correct") else None,
+        quench_temp=config.get("quench_temp") if config.get("bx_correct") else None,
+        maxd_file=config.get("maxd_file") if config.get("bx_correct") else None,
+        maxd_source=config.get("maxd_source") if config.get("bx_correct") else None,
     )
     log.info(f"Fitting settings written to {settings_file}")
 
     args = []
+    bx_on = config.get("bx_correct", False)
     for i in range(1, config["n_rep"] + 1):
         out_name = f"{config['output']}{i}" if config["n_rep"] > 1 else config["output"]
-        args.append((
-            config.get("base"), config.get("dexp"), assignments, config.get("pfact"),
-            config.get("random_search_steps"), config.get("times"), config.get("harmonic_factor"),
-            out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
-            config.get("temperature"), config.get("sequence"), config.get("res1"),
-            config.get("resn"),
-            config.get("method", "trust-constr"), config.get("n_term_exclude", 1),
-            config.get("perturb_std"), config.get("perturb_dist", "normal"),
-            config.get("lower_bound"), config.get("upper_bound"),
-            i, random.randint(0, 2**31 - 1),
-        ))
+        if bx_on:
+            args.append((
+                config.get("base"), config.get("dexp"), assignments, config.get("pfact"),
+                config.get("random_search_steps"), config.get("times"), config.get("harmonic_factor"),
+                out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
+                config.get("temperature"), config.get("sequence"), config.get("res1"),
+                config.get("resn"),
+                config.get("method", "L-BFGS-B"), config.get("n_term_exclude", 1),
+                config.get("perturb_std"), config.get("perturb_dist", "normal"),
+                config.get("lower_bound"), config.get("upper_bound"),
+                config.get("bx_mode"), config.get("quench_pH"), config.get("quench_temp"),
+                config.get("maxd"), config.get("maxd_source"),
+                i, random.randint(0, 2**31 - 1),
+                config.get("kint_reference", "PDLA"),
+                config.get("tau_lower"), config.get("tau_upper"),
+                config["output"],
+            ))
+        else:
+            args.append((
+                config.get("base"), config.get("dexp"), assignments, config.get("pfact"),
+                config.get("random_search_steps"), config.get("times"), config.get("harmonic_factor"),
+                out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
+                config.get("temperature"), config.get("sequence"), config.get("res1"),
+                config.get("resn"),
+                config.get("method", "trust-constr"), config.get("n_term_exclude", 1),
+                config.get("perturb_std"), config.get("perturb_dist", "normal"),
+                config.get("lower_bound"), config.get("upper_bound"),
+                i, random.randint(0, 2**31 - 1),
+                config.get("kint_reference", "PDLA"),
+            ))
 
     tic = time.time()
-    log.info("ExPfact starts")
+    log.info("ExPfact starts" + (" (BX correction ON)" if bx_on else ""))
 
     with Pool(config["n_cores"], initializer=init_worker) as pool:
-        results = pool.starmap(run, args)
+        results = pool.starmap(run_bx if bx_on else run, args)
 
     # Write all scores to a single CSV file
     results_sorted = sorted(results, key=lambda x: x[0])  # Sort by replicate number
