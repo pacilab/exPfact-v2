@@ -12,7 +12,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QDoubleSpinBox, QComboBox, QGroupBox, QMessageBox,
     QFileDialog, QLabel
 )
-from PyQt6.QtCore import pyqtSignal
+from PyQt6.QtCore import pyqtSignal, QTimer
 
 from settings_manager import settings, DEFAULT_SETTINGS
 
@@ -26,8 +26,10 @@ class SettingsTab(QWidget):
     def __init__(self, main_window):
         super().__init__()
         self.main_window = main_window
+        self._loading = False
         self._setup_ui()
         self._load_current_settings()
+        self._connect_auto_save()
 
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
@@ -49,19 +51,22 @@ class SettingsTab(QWidget):
         buttons_layout = QHBoxLayout()
         buttons_layout.addStretch()
 
-        self.save_button = QPushButton("Save Settings")
-        self.save_button.setMinimumWidth(150)
-        self.save_button.clicked.connect(self._save_settings)
-
         self.reset_button = QPushButton("Reset to Defaults")
         self.reset_button.setMinimumWidth(150)
         self.reset_button.clicked.connect(self._reset_to_defaults)
-
         buttons_layout.addWidget(self.reset_button)
-        buttons_layout.addWidget(self.save_button)
-        buttons_layout.addStretch()
 
+        buttons_layout.addStretch()
         main_layout.addLayout(buttons_layout)
+
+        # Auto-save status label
+        self._status_label = QLabel("")
+        self._status_label.setStyleSheet("color: green; font-size: 9pt;")
+        main_layout.addWidget(self._status_label)
+        self._status_timer = QTimer(self)
+        self._status_timer.setSingleShot(True)
+        self._status_timer.timeout.connect(lambda: self._status_label.setText(""))
+
         main_layout.addStretch()
 
     def _create_paths_group(self):
@@ -117,13 +122,13 @@ class SettingsTab(QWidget):
         self.upper_bound_spin.setDecimals(1)
         self.upper_bound_spin.setRange(1.0, 100.0)
         self.upper_bound_spin.setSingleStep(1.0)
-        self.upper_bound_spin.setValue(16.0)
+        self.upper_bound_spin.setValue(20.0)
         form.addRow("Upper Bound:", self.upper_bound_spin)
 
         # Info label
         info_label = QLabel(
             "These bounds apply to optimization and random search.\n"
-            "Default: Lower = 1e-5, Upper = 16.0"
+            "Default: Lower = 1e-5, Upper = 20.0"
         )
         info_label.setStyleSheet("font-style: italic; color: gray; font-size: 9pt;")
         form.addRow("", info_label)
@@ -138,12 +143,22 @@ class SettingsTab(QWidget):
         # Default optimizer
         self.optimizer_combo = QComboBox()
         self.optimizer_combo.addItems(["trust-constr", "L-BFGS-B", "Powell"])
-        self.optimizer_combo.setCurrentText("trust-constr")
+        self.optimizer_combo.setCurrentText("L-BFGS-B")
         form.addRow("Default Scipy Optimizer:", self.optimizer_combo)
+
+        # kint reference model
+        self.kint_reference_combo = QComboBox()
+        self.kint_reference_combo.addItems(["PDLA (Nguyen 2018, recommended)", "3Ala (Bai 1993)"])
+        self.kint_reference_combo.setToolTip(
+            "Reference model for intrinsic exchange rate (kint) calculation.\n"
+            "PDLA: Nguyen et al. 2018 corrected reference rates (recommended).\n"
+            "3Ala: Older Bai et al. 1993 alanine-tripeptide rates."
+        )
+        form.addRow("kint Reference Model:", self.kint_reference_combo)
 
         # Info label
         info_label = QLabel(
-            "The default optimizer will be pre-selected in the ExPfact Fitting tab."
+            "The default optimizer and kint reference will be used in the ExPfact Fitting tab."
         )
         info_label.setStyleSheet("font-style: italic; color: gray; font-size: 9pt;")
         form.addRow("", info_label)
@@ -161,6 +176,7 @@ class SettingsTab(QWidget):
         )
         if folder:
             self.results_dir_edit.setText(folder)
+            self._save_settings()
 
     def _browse_logs_dir(self):
         """Open a directory dialog to select logs directory."""
@@ -173,54 +189,56 @@ class SettingsTab(QWidget):
         )
         if folder:
             self.logs_dir_edit.setText(folder)
+            self._save_settings()
+
+    def _connect_auto_save(self):
+        """Connect all widget change signals to auto-save."""
+        self.results_dir_edit.editingFinished.connect(self._save_settings)
+        self.logs_dir_edit.editingFinished.connect(self._save_settings)
+        self.lower_bound_spin.valueChanged.connect(self._save_settings)
+        self.upper_bound_spin.valueChanged.connect(self._save_settings)
+        self.optimizer_combo.currentIndexChanged.connect(self._save_settings)
+        self.kint_reference_combo.currentIndexChanged.connect(self._save_settings)
 
     def _load_current_settings(self):
         """Load current settings into the UI controls."""
+        self._loading = True
         self.results_dir_edit.setText(settings.get("results_dir", "results"))
         self.logs_dir_edit.setText(settings.get("logs_dir", "logs"))
         self.lower_bound_spin.setValue(settings.pfact_lower_bound)
         self.upper_bound_spin.setValue(settings.pfact_upper_bound)
         self.optimizer_combo.setCurrentText(settings.default_optimizer)
+        kint_ref = settings.kint_reference
+        self.kint_reference_combo.setCurrentIndex(0 if kint_ref == "PDLA" else 1)
+        self._loading = False
 
     def _save_settings(self):
         """Save settings from UI controls to the settings file."""
-        # Validate bounds
-        lower = self.lower_bound_spin.value()
-        upper = self.upper_bound_spin.value()
-
-        if lower >= upper:
-            QMessageBox.warning(
-                self,
-                "Invalid Bounds",
-                "Lower bound must be less than upper bound."
-            )
+        if self._loading:
             return
 
-        # Update settings
+        lower = self.lower_bound_spin.value()
+        upper = self.upper_bound_spin.value()
+        if lower >= upper:
+            return
+
+        kint_ref = "PDLA" if self.kint_reference_combo.currentIndex() == 0 else "3Ala"
         settings.update({
             "results_dir": self.results_dir_edit.text() or "results",
             "logs_dir": self.logs_dir_edit.text() or "logs",
             "pfact_lower_bound": lower,
             "pfact_upper_bound": upper,
-            "default_optimizer": self.optimizer_combo.currentText()
+            "default_optimizer": self.optimizer_combo.currentText(),
+            "kint_reference": kint_ref,
         })
 
-        # Ensure directories exist
-        results_path = settings.results_dir
-        logs_path = settings.logs_dir
-        os.makedirs(results_path, exist_ok=True)
-        os.makedirs(logs_path, exist_ok=True)
+        os.makedirs(settings.results_dir, exist_ok=True)
+        os.makedirs(settings.logs_dir, exist_ok=True)
 
-        # Emit signal to notify other components
         self.settingsChanged.emit()
 
-        QMessageBox.information(
-            self,
-            "Settings Saved",
-            f"Settings have been saved successfully.\n\n"
-            f"Results directory: {results_path}\n"
-            f"Logs directory: {logs_path}"
-        )
+        self._status_label.setText("Settings saved automatically.")
+        self._status_timer.start(3000)
 
     def _reset_to_defaults(self):
         """Reset all settings to their default values."""

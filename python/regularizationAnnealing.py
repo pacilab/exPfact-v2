@@ -34,6 +34,15 @@ Config JSON keys:
     d2o_perc        (float) D2O% for norm_method=1 (optional)
     input_time_unit (str)  sec | min | hr (default: min)
 
+    --- Back-exchange correction (optional) ---
+    bx_correct      (bool) Enable back-exchange correction (default: false)
+    bx_mode         (str)  "maxd" (default)
+    quench_ph       (float) pH at quench (e.g. 2.5)
+    quench_temp     (float) Temperature at quench in K (e.g. 273.15)
+    maxd            (str)  Path to .mxd file (optional; omit to use last timepoint)
+    tau_lower       (float) Lower bound for tau in hours (optional)
+    tau_upper       (float) Upper bound for tau in hours (optional)
+
     stages: list of dicts, each with:
         harm  (float)      Harmonic penalty for this stage
         std   (float|null) Perturbation std. null = random start (stage 1)
@@ -112,6 +121,19 @@ def _build_expfact_cmd(config: dict, stage: dict, stage_idx: int,
 
     if config.get("exclude"):
         cmd += ["--exclude", config["exclude"]]
+
+    # Back-exchange correction (optional)
+    if config.get("bx_correct"):
+        cmd += ["--bx-correct",
+                "--bx-mode",     config.get("bx_mode", "maxd"),
+                "--quench-ph",   str(config["quench_ph"]),
+                "--quench-temp", str(config["quench_temp"])]
+        if config.get("maxd"):
+            cmd += ["--maxd", config["maxd"]]
+        if config.get("tau_lower") is not None:
+            cmd += ["--tau-lower", str(config["tau_lower"])]
+        if config.get("tau_upper") is not None:
+            cmd += ["--tau-upper", str(config["tau_upper"])]
 
     return cmd, prefix
 

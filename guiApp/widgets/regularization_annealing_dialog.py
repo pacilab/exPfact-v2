@@ -253,8 +253,7 @@ class RegularizationAnnealingDialog(QDialog):
     def _on_save(self):
         """Write stages JSON and store path on parent tab. Does not launch anything."""
         tab = self._tab
-        out_prefix = (tab.expfact_out_edit.text().strip() or "run_").rstrip("_")
-        base_dir   = Path(settings.results_dir) / f"{out_prefix}_reg_ann"
+        base_dir = Path(settings.results_dir)
         base_dir.mkdir(parents=True, exist_ok=True)
 
         cfg = {

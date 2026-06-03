@@ -14,8 +14,9 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "results_dir": "results",
     "logs_dir": "logs",
     "pfact_lower_bound": 1e-5,
-    "pfact_upper_bound": 16.0,
-    "default_optimizer": "trust-constr"
+    "pfact_upper_bound": 20.0,
+    "default_optimizer": "L-BFGS-B",
+    "kint_reference": "PDLA"
 }
 
 
@@ -200,6 +201,11 @@ class SettingsManager:
     def default_optimizer(self) -> str:
         """Shortcut property for default optimizer."""
         return self._settings.get("default_optimizer", DEFAULT_SETTINGS["default_optimizer"])
+
+    @property
+    def kint_reference(self) -> str:
+        """Shortcut property for kint reference model ('PDLA' or '3Ala')."""
+        return self._settings.get("kint_reference", DEFAULT_SETTINGS["kint_reference"])
 
 
 # Global singleton instance

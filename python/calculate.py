@@ -8,11 +8,15 @@ import numpy as np
 from scipy import optimize
 from typing import List, Dict, Tuple, Optional
 from logger import log
-from calc_dpred import calculate_dpred
+from calc_dpred import calculate_dpred, calculate_dpred_bx, compute_max_uptake_bx
 
 # Global constants for protection factor bounds
 PFACT_LOWER_BOUND = 1e-5
 PFACT_UPPER_BOUND = 16.0
+
+# BX (tau) bounds, in hours
+TAU_LOWER_BOUND = 1e-4
+TAU_UPPER_BOUND = 10.0
 
 
 def calculate_rms(dpred: np.ndarray, dexp: np.ndarray, nj: int, weights: Optional[np.ndarray] = None) -> float:
@@ -50,9 +54,20 @@ def calculate_rms(dpred: np.ndarray, dexp: np.ndarray, nj: int, weights: Optiona
         diff_sq *= weights
     return diff_sq.sum() / nj
 
-def harmonic_score(params: List[float], k: float) -> float:
+def harmonic_score(params: List[float], k: float, n: Optional[int] = None) -> float:
+    """
+    Harmonic-smoothness penalty along the residue dimension only.
+
+    Parameters
+    ----------
+    params : full parameter vector (may include tau block at the end).
+    k      : regularization strength.
+    n      : number of leading residue entries to penalize. If None, the
+             full array is used (back-compatible with the non-BX path).
+    """
     score = 0.0
-    for i in range(1, len(params) - 1):
+    upper = len(params) if n is None else n
+    for i in range(1, upper - 1):
         if params[i - 1] >= 0 and params[i] >= 0 and params[i + 1] >= 0:
             score += k * (params[i - 1] - 2 * params[i] + params[i + 1])**2
     return score
@@ -93,47 +108,304 @@ def fit_pfact(
     tol: float,
     weights: Optional[np.ndarray],
     *,
-    use_torch: bool = False,
-    torch_opts: Optional[dict] = None,
     method: str = 'L-BFGS-B',
     n_term_exclude: int = 1,
 ):
     """
-    Fit protection factors using either the scipy or PyTorch backend.
+    Fit protection factors using the scipy backend.
     """
+    log.info(f"Using scipy backend with {method} optimizer")
 
-    if not use_torch:
-        log.info(f"Using scipy backend with {method} optimizer")
-
-        # Different optimizers have different option names
-        if method == 'trust-constr':
-            options = {'xtol': tol, 'gtol': tol, 'verbose': 0, 'maxiter': 1_000_000_000}
-        elif method == 'Powell':
-            options = {'ftol': tol, 'disp': False, 'maxfev': 1_000_000_000, 'maxiter': 1_000_000_000}
-        else:
-            options = {'ftol': tol, 'disp': False, 'maxfun': 1_000_000_000, 'maxiter': 1_000_000_000}
-
-        result = optimize.minimize(
-            fun=cost_function, x0=init_array,
-            args=(dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude),
-            method=method, bounds=bounds,
-            options=options
-        )
-        log.info(f"  Scipy optimization complete: {result.message} (Final cost: {result.fun:.6f})")
-        return result
-    
+    # Different optimizers have different option names
+    if method == 'trust-constr':
+        options = {'xtol': tol, 'gtol': tol, 'verbose': 0, 'maxiter': 1_000_000_000}
+    elif method == 'Powell':
+        options = {'ftol': tol, 'disp': False, 'maxfev': 1_000_000_000, 'maxiter': 1_000_000_000}
     else:
-        
-        from torch_backend import fit_pfact_torch
-        
-        return fit_pfact_torch(
-            init_array=init_array,
-            dexpt=dexp,
-            times=time_points,
-            pep_map=assignments,
-            k_int=kint,
-            weights=weights,
-            bounds=bounds,
-            harmonic_term=harmonic_term,
-            torch_opts=torch_opts  # Pass the entire dictionary
-        )
+        options = {'ftol': tol, 'disp': False, 'maxfun': 1_000_000_000, 'maxiter': 1_000_000_000}
+
+    result = optimize.minimize(
+        fun=cost_function, x0=init_array,
+        args=(dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude),
+        method=method, bounds=bounds,
+        options=options
+    )
+    log.info(f"  Scipy optimization complete: {result.message} (Final cost: {result.fun:.6f})")
+    return result
+
+
+# ---------------------------------------------------------------------------
+# Back-exchange correction (BX): MaxD pre-fit, global-tau pre-fit, joint fit
+# ---------------------------------------------------------------------------
+
+def solve_tau_maxd(
+    maxd: np.ndarray,
+    kback: np.ndarray,
+    assignments: np.ndarray,
+    n_term_exclude: int = 1,
+    tau_lower: float = TAU_LOWER_BOUND,
+    tau_upper: float = TAU_UPPER_BOUND,
+    nan_default: str = "upper",
+) -> np.ndarray:
+    """
+    Pre-fit tau per peptide from a MaxD sample by solving Eq. (8):
+        D_exp_j(inf) = sum_i exp(-kback[j,i] * tau_j)
+
+    Right-hand side is monotonically decreasing in tau, so a 1-D root finder
+    converges in milliseconds per peptide.
+
+    Parameters
+    ----------
+    maxd : (n_peptides,) measured uptake in Da of the MaxD (fully-deuterated) sample.
+    kback : (n_peptides, n_residues) back-exchange rates, -1 sentinel outside window.
+    assignments : (n_peptides, 3) peptide assignment matrix.
+    n_term_exclude : N-terminal residues skipped per peptide (default 1).
+    tau_lower, tau_upper : bracket for the root finder, in hours.
+    nan_default : how to set tau when the MaxD value is NaN / non-positive.
+        - "upper" (default): pin to tau_upper. Conservative for an explicit MaxD
+          file (peptide likely back-exchanged fully).
+        - "zero":  set to 0 (no BX assumed). Sensible for the last-timepoint
+          fallback, where NaN just means "no measurement".
+
+    Returns
+    -------
+    tau : (n_peptides,) effective back-exchange times in hours.
+    """
+    n_pep = len(assignments)
+    tau = np.zeros(n_pep, dtype=np.float64)
+
+    # Per-peptide N (number of exchangeable amides) is the value of the
+    # RHS at tau=0, so we can read it off from compute_max_uptake_bx.
+    zero_tau = np.zeros(n_pep)
+    n_amides = compute_max_uptake_bx(kback, zero_tau, assignments.astype(np.int64), n_term_exclude)
+
+    nan_pin = 0.0 if nan_default == "zero" else tau_upper
+
+    for j in range(n_pep):
+        target = float(maxd[j])
+        N_j = float(n_amides[j])
+        if N_j <= 0:
+            tau[j] = 0.0
+            log.warning(f"MaxD pre-fit: peptide {j+1} has 0 exchangeable amides; tau set to 0")
+            continue
+        if not np.isfinite(target) or target <= 0:
+            log.warning(
+                f"MaxD pre-fit: peptide {j+1} MaxD={target} not positive; "
+                f"tau pinned to {nan_pin} (nan_default={nan_default!r})"
+            )
+            tau[j] = nan_pin
+            continue
+        if target >= N_j:
+            # No measurable back-exchange (or noise-driven over-saturation): tau=0
+            tau[j] = 0.0
+            continue
+
+        def f(t, j=j, target=target):
+            arr = np.array([t])
+            ass1 = assignments[j:j+1].astype(np.int64)
+            kb1 = kback[j:j+1]
+            return compute_max_uptake_bx(kb1, arr, ass1, n_term_exclude)[0] - target
+
+        # f(tau_lower) > 0 (less BX -> higher uptake), f(tau_upper) < 0 typically
+        f_lo = f(tau_lower)
+        f_hi = f(tau_upper)
+        if f_lo * f_hi > 0:
+            # No sign change in the bracket: target is outside the achievable range.
+            if f_lo < 0:
+                tau[j] = tau_lower
+            else:
+                tau[j] = tau_upper
+            log.warning(f"MaxD pre-fit: peptide {j+1} root not bracketed (f_lo={f_lo:.3g}, f_hi={f_hi:.3g}); tau pinned")
+            continue
+        try:
+            tau[j] = optimize.brentq(f, tau_lower, tau_upper, xtol=1e-6, maxiter=200)
+        except Exception as e:
+            log.warning(f"MaxD pre-fit: peptide {j+1} Brent failed ({e}); tau pinned to upper bound")
+            tau[j] = tau_upper
+
+    return tau
+
+
+def cost_function_bx_pfixed(
+    lnP: np.ndarray,
+    dexp: np.ndarray,
+    time_points: np.ndarray,
+    assignments: np.ndarray,
+    harmonic_term: float,
+    kint: np.ndarray,
+    kback: np.ndarray,
+    tau: np.ndarray,
+    weights: Optional[np.ndarray],
+    n_term_exclude: int,
+) -> float:
+    """Cost function with tau frozen (used by the MaxD path)."""
+    dpred = calculate_dpred_bx(
+        np.asarray(lnP), np.asarray(tau), time_points, kint, kback,
+        assignments, n_term_exclude,
+    )
+    rms = calculate_rms(dpred, dexp, len(assignments), weights)
+    if harmonic_term > 0.0:
+        rms += harmonic_score(list(lnP), harmonic_term, n=len(lnP))
+    return rms
+
+
+def cost_function_bx_joint(
+    params: np.ndarray,
+    dexp: np.ndarray,
+    time_points: np.ndarray,
+    assignments: np.ndarray,
+    harmonic_term: float,
+    kint: np.ndarray,
+    kback: np.ndarray,
+    weights: Optional[np.ndarray],
+    n_term_exclude: int,
+    n_residues: int,
+) -> float:
+    """Cost function for joint fit of [lnP..., tau...]."""
+    lnP = np.asarray(params[:n_residues])
+    tau = np.asarray(params[n_residues:])
+    dpred = calculate_dpred_bx(
+        lnP, tau, time_points, kint, kback, assignments, n_term_exclude,
+    )
+    rms = calculate_rms(dpred, dexp, len(assignments), weights)
+    if harmonic_term > 0.0:
+        # Penalize only the residue block.
+        rms += harmonic_score(list(params), harmonic_term, n=n_residues)
+    return rms
+
+
+def _cost_function_bx_globaltau(
+    params: np.ndarray,
+    dexp: np.ndarray,
+    time_points: np.ndarray,
+    assignments: np.ndarray,
+    harmonic_term: float,
+    kint: np.ndarray,
+    kback: np.ndarray,
+    weights: Optional[np.ndarray],
+    n_term_exclude: int,
+    n_residues: int,
+) -> float:
+    """Cost function with a single tau shared across all peptides.
+
+    Parameter packing is [lnP_1...lnP_N, tau_global] (length n_residues+1).
+    """
+    n_pep = assignments.shape[0]
+    lnP = np.asarray(params[:n_residues])
+    tau = np.full(n_pep, params[n_residues], dtype=np.float64)
+    dpred = calculate_dpred_bx(
+        lnP, tau, time_points, kint, kback, assignments, n_term_exclude,
+    )
+    rms = calculate_rms(dpred, dexp, len(assignments), weights)
+    if harmonic_term > 0.0:
+        rms += harmonic_score(list(params), harmonic_term, n=n_residues)
+    return rms
+
+
+def fit_global_tau(
+    init_lnP: np.ndarray,
+    dexp: np.ndarray,
+    time_points: np.ndarray,
+    assignments: np.ndarray,
+    kint: np.ndarray,
+    kback: np.ndarray,
+    bounds_lnP: List[Tuple[float, float]],
+    weights: Optional[np.ndarray],
+    *,
+    tol: float = 1e-6,
+    n_term_exclude: int = 1,
+    method: str = "L-BFGS-B",
+    tau_init: float = 0.05,
+    tau_lower: float = TAU_LOWER_BOUND,
+    tau_upper: float = TAU_UPPER_BOUND,
+) -> Tuple[np.ndarray, float]:
+    """
+    Joint fit of [lnP..., tau_global] (single tau shared by all peptides).
+
+    Used as a seed for the per-peptide joint fit.
+    """
+    n_residues = len(init_lnP)
+    tau_init_clamped = float(np.clip(tau_init, tau_lower, tau_upper))
+    x0 = np.concatenate([np.asarray(init_lnP, dtype=float), [tau_init_clamped]])
+    bounds = list(bounds_lnP) + [(tau_lower, tau_upper)]
+    res = optimize.minimize(
+        fun=_cost_function_bx_globaltau, x0=x0,
+        args=(dexp, time_points, assignments, 0.0, kint, kback, weights, n_term_exclude, n_residues),
+        method=method, bounds=bounds,
+        options={"ftol": tol, "maxiter": 200000, "maxfun": 200000},
+    )
+    return res.x[:n_residues], float(res.x[n_residues])
+
+
+def fit_pfact_bx_maxd(
+    init_array: np.ndarray,
+    tau: np.ndarray,
+    dexp: np.ndarray,
+    time_points: np.ndarray,
+    assignments: np.ndarray,
+    harmonic_term: float,
+    kint: np.ndarray,
+    kback: np.ndarray,
+    bounds: List[Tuple[float, float]],
+    tol: float,
+    weights: Optional[np.ndarray],
+    *,
+    method: str = "L-BFGS-B",
+    n_term_exclude: int = 1,
+):
+    """Fit only lnP, with tau frozen (MaxD path)."""
+    log.info(f"BX MaxD path: fitting {len(init_array)} lnP with tau frozen ({method})")
+    if method == "trust-constr":
+        options = {"xtol": tol, "gtol": tol, "verbose": 0, "maxiter": 1_000_000_000}
+    elif method == "Powell":
+        options = {"ftol": tol, "disp": False, "maxfev": 1_000_000_000, "maxiter": 1_000_000_000}
+    else:
+        options = {"ftol": tol, "disp": False, "maxfun": 1_000_000_000, "maxiter": 1_000_000_000}
+    res = optimize.minimize(
+        fun=cost_function_bx_pfixed, x0=init_array,
+        args=(dexp, time_points, assignments, harmonic_term, kint, kback, tau, weights, n_term_exclude),
+        method=method, bounds=bounds,
+        options=options,
+    )
+    log.info(f"  BX MaxD optimization complete: {res.message} (Final cost: {res.fun:.6f})")
+    return res
+
+
+def fit_pfact_bx_joint(
+    init_lnP: np.ndarray,
+    init_tau: np.ndarray,
+    dexp: np.ndarray,
+    time_points: np.ndarray,
+    assignments: np.ndarray,
+    harmonic_term: float,
+    kint: np.ndarray,
+    kback: np.ndarray,
+    bounds_lnP: List[Tuple[float, float]],
+    tol: float,
+    weights: Optional[np.ndarray],
+    *,
+    method: str = "L-BFGS-B",
+    n_term_exclude: int = 1,
+    tau_lower: float = TAU_LOWER_BOUND,
+    tau_upper: float = TAU_UPPER_BOUND,
+):
+    """Joint fit of [lnP..., tau_j...]."""
+    n_residues = len(init_lnP)
+    n_pep = assignments.shape[0]
+    x0 = np.concatenate([np.asarray(init_lnP, dtype=float), np.asarray(init_tau, dtype=float)])
+    bounds = list(bounds_lnP) + [(tau_lower, tau_upper)] * n_pep
+    log.info(f"BX joint path: fitting {n_residues} lnP + {n_pep} tau ({method})")
+    if method == "trust-constr":
+        options = {"xtol": tol, "gtol": tol, "verbose": 0, "maxiter": 1_000_000_000}
+    elif method == "Powell":
+        options = {"ftol": tol, "disp": False, "maxfev": 1_000_000_000, "maxiter": 1_000_000_000}
+    else:
+        options = {"ftol": tol, "disp": False, "maxfun": 1_000_000_000, "maxiter": 1_000_000_000}
+    res = optimize.minimize(
+        fun=cost_function_bx_joint, x0=x0,
+        args=(dexp, time_points, assignments, harmonic_term, kint, kback, weights, n_term_exclude, n_residues),
+        method=method, bounds=bounds,
+        options=options,
+    )
+    log.info(f"  BX joint optimization complete: {res.message} (Final cost: {res.fun:.6f})")
+    return res, n_residues

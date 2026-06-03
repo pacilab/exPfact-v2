@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox,
     QGroupBox, QRadioButton, QMessageBox, QFileDialog, QDialog,
     QTableWidget, QTableWidgetItem, QHeaderView, QDialogButtonBox,
-    QAbstractItemView, QStyledItemDelegate, QStyle
+    QAbstractItemView, QStyledItemDelegate, QStyle, QScrollArea
 )
 from PyQt6.QtCore import pyqtSignal, Qt
 from PyQt6.QtGui import QColor, QBrush, QPalette
@@ -350,7 +350,8 @@ class DexpFillDialog(QDialog):
                     sequence = read_seq(seq_file)
                     assignments_arr = read_assignments(ass_file)
                     kint_arr, _ = calculate_kint_for_sequence(
-                        1, len(sequence), sequence, temperature, pH
+                        1, len(sequence), sequence, temperature, pH,
+                        reference=settings.kint_reference,
                     )
                 except Exception as e:
                     QMessageBox.warning(
@@ -493,9 +494,18 @@ class ExpfactTab(QWidget):
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
         main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0) # Remove margins so scroll area fills the tab
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        scroll_content = QWidget()
+        content_layout = QVBoxLayout(scroll_content)
 
         input_group = self._create_input_group()
         general_group = self._create_general_group()
+        self.bx_group = self._create_bx_group()
         self.init_group = self._create_init_group()
         optimizer_group = self._create_optimizer_group()
 
@@ -503,12 +513,16 @@ class ExpfactTab(QWidget):
         run_button.setObjectName("run_button_expfact")
         run_button.clicked.connect(self._run_expfact_fitting)
 
-        main_layout.addWidget(input_group)
-        main_layout.addWidget(general_group)
-        main_layout.addWidget(self.init_group)
-        main_layout.addWidget(optimizer_group)
-        main_layout.addWidget(run_button)
-        main_layout.addStretch()
+        content_layout.addWidget(input_group)
+        content_layout.addWidget(general_group)
+        content_layout.addWidget(self.bx_group)
+        content_layout.addWidget(self.init_group)
+        content_layout.addWidget(optimizer_group)
+        content_layout.addWidget(run_button)
+        content_layout.addStretch()
+
+        scroll_area.setWidget(scroll_content)
+        main_layout.addWidget(scroll_area)
 
     def _create_input_group(self):
         """Creates the 'Input Files' group box."""
@@ -895,6 +909,168 @@ class ExpfactTab(QWidget):
 
         return group
 
+    def _create_bx_group(self):
+        """Creates the 'Back-Exchange Correction' group box."""
+        group = QGroupBox("Back-Exchange Correction")
+        form = QFormLayout(group)
+
+        # --- Enable toggle (no tooltip) ---
+        self.bx_enable_cb = QCheckBox("Enable BX correction (--bx-correct)")
+        form.addRow(self.bx_enable_cb)
+
+        # --- Strategy: 2 options ---
+        self.bx_mode_combo = QComboBox()
+        self.bx_mode_combo.addItems([
+            "Based on MaxD",
+            "No MaxD (joint fit)",
+        ])
+        form.addRow("Strategy (--bx-mode):", self.bx_mode_combo)
+
+        # --- MaxD source sub-section (only shown for "Based on MaxD") ---
+        self._bx_maxd_source_widget = QWidget()
+        src_layout = QVBoxLayout(self._bx_maxd_source_widget)
+        src_layout.setContentsMargins(0, 2, 0, 2)
+        src_layout.setSpacing(4)
+
+        self.bx_maxd_last_tp_radio = QRadioButton("Use last timepoint of dexp as MaxD substitute")
+        self.bx_maxd_file_radio = QRadioButton("Use MaxD file (.mxd):")
+        self.bx_maxd_last_tp_radio.setChecked(True)
+
+        hb_mxd = QHBoxLayout()
+        hb_mxd.setContentsMargins(20, 0, 0, 0)
+        self.bx_maxd_edit = QLineEdit()
+        self.bx_maxd_edit.setPlaceholderText("One absolute-uptake (Da) value per peptide")
+        self.bx_maxd_edit.setEnabled(False)
+        self.bx_maxd_browse_btn = QPushButton("Browse...")
+        self.bx_maxd_browse_btn.setEnabled(False)
+        self.bx_maxd_browse_btn.clicked.connect(self._browse_maxd_file)
+        hb_mxd.addWidget(self.bx_maxd_edit)
+        hb_mxd.addWidget(self.bx_maxd_browse_btn)
+
+        src_layout.addWidget(self.bx_maxd_last_tp_radio)
+        src_layout.addWidget(self.bx_maxd_file_radio)
+        src_layout.addLayout(hb_mxd)
+
+        self.bx_maxd_file_radio.toggled.connect(self.bx_maxd_edit.setEnabled)
+        self.bx_maxd_file_radio.toggled.connect(self.bx_maxd_browse_btn.setEnabled)
+        self.bx_maxd_last_tp_radio.toggled.connect(self._update_bx_status_label)
+        self.bx_maxd_file_radio.toggled.connect(self._update_bx_status_label)
+
+        form.addRow("MaxD Source:", self._bx_maxd_source_widget)
+
+        # --- Quench conditions (no tooltips) ---
+        self.bx_quench_ph_spin = QDoubleSpinBox()
+        self.bx_quench_ph_spin.setRange(0.0, 14.0)
+        self.bx_quench_ph_spin.setDecimals(2)
+        self.bx_quench_ph_spin.setSingleStep(0.1)
+        self.bx_quench_ph_spin.setValue(2.5)
+        form.addRow("Quench pH (--quench-ph):", self.bx_quench_ph_spin)
+
+        self.bx_quench_temp_spin = QDoubleSpinBox()
+        self.bx_quench_temp_spin.setRange(0.0, 500.0)
+        self.bx_quench_temp_spin.setDecimals(2)
+        self.bx_quench_temp_spin.setSingleStep(0.5)
+        self.bx_quench_temp_spin.setValue(273.15)
+        self.bx_quench_temp_spin.setSuffix(" K")
+        form.addRow("Quench Temperature (--quench-temp):", self.bx_quench_temp_spin)
+
+        # --- Tau bounds ---
+        self.bx_tau_lower_spin = QDoubleSpinBox()
+        self.bx_tau_lower_spin.setDecimals(1)
+        self.bx_tau_lower_spin.setRange(0.1, 60.0)
+        self.bx_tau_lower_spin.setSingleStep(0.5)
+        self.bx_tau_lower_spin.setValue(3.0)
+        self.bx_tau_lower_spin.setSuffix(" min")
+        form.addRow("τ lower bound (--tau-lower):", self.bx_tau_lower_spin)
+
+        self.bx_tau_upper_spin = QDoubleSpinBox()
+        self.bx_tau_upper_spin.setDecimals(1)
+        self.bx_tau_upper_spin.setRange(1.0, 600.0)
+        self.bx_tau_upper_spin.setSingleStep(1.0)
+        self.bx_tau_upper_spin.setValue(15.0)
+        self.bx_tau_upper_spin.setSuffix(" min")
+        form.addRow("τ upper bound (--tau-upper):", self.bx_tau_upper_spin)
+
+        # --- Status label ---
+        self.bx_status_label = QLabel()
+        self.bx_status_label.setWordWrap(True)
+        self.bx_status_label.setStyleSheet("color: gray; font-style: italic;")
+        form.addRow("", self.bx_status_label)
+
+        # --- Wire up signals ---
+        self.bx_enable_cb.toggled.connect(self._on_bx_enable_toggled)
+        self.bx_mode_combo.currentIndexChanged.connect(self._on_bx_mode_changed)
+        self._on_bx_enable_toggled(False)
+
+        return group
+
+    def _on_bx_enable_toggled(self, on: bool) -> None:
+        """Enable/disable BX child controls; force norm_method when enabling."""
+        for w in (
+            self.bx_mode_combo,
+            self._bx_maxd_source_widget,
+            self.bx_quench_ph_spin,
+            self.bx_quench_temp_spin,
+            self.bx_tau_lower_spin,
+            self.bx_tau_upper_spin,
+        ):
+            w.setEnabled(on)
+
+        if hasattr(self, "dynamix_norm_combo"):
+            model = self.dynamix_norm_combo.model()
+            if on:
+                self.dynamix_norm_combo.setCurrentIndex(2)
+                for i in [0, 1]:
+                    item = model.item(i)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+            else:
+                for i in [0, 1]:
+                    item = model.item(i)
+                    item.setFlags(
+                        item.flags() | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                    )
+
+        self._on_bx_mode_changed(self.bx_mode_combo.currentIndex())
+
+    def _on_bx_mode_changed(self, idx: int) -> None:
+        """Show/hide MaxD source section based on selected strategy."""
+        self._bx_maxd_source_widget.setVisible(idx == 0)
+        self._update_bx_status_label()
+
+    def _update_bx_status_label(self) -> None:
+        """Refresh the context-sensitive info label below the BX controls."""
+        if not self.bx_enable_cb.isChecked():
+            self.bx_status_label.setText(
+                "When enabled: DynamX --norm_method is forced to 3 (raw Da); "
+                "outputs include .tau and .bx_pct."
+            )
+            return
+        idx = self.bx_mode_combo.currentIndex()
+        if idx == 1:
+            self.bx_status_label.setText(
+                "Fits per-peptide tau simultaneously with lnP. "
+                "No MaxD needed; outputs include .tau and .bx_pct."
+            )
+        elif self.bx_maxd_file_radio.isChecked():
+            self.bx_status_label.setText(
+                "Solves tau per peptide from the .mxd file before fitting lnP. "
+                "Most accurate when a fully-deuterated control is available."
+            )
+        else:
+            self.bx_status_label.setText(
+                "Uses the last labeled timepoint as an approximate MaxD substitute. "
+                "Overestimates tau for highly-protected peptides."
+            )
+
+    def _browse_maxd_file(self) -> None:
+        """Open file browser filtered to .mxd files."""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Select MaxD File", "",
+            "MaxD Files (*.mxd);;All Files (*)",
+        )
+        if file_path:
+            self.bx_maxd_edit.setText(file_path)
+
     def _create_init_group(self):
         """Creates the 'Initialization' group box."""
         group = QGroupBox("Initialization")
@@ -989,17 +1165,7 @@ class ExpfactTab(QWidget):
     def _create_optimizer_group(self):
         """Creates the 'Optimizer Backend' group box."""
         group = QGroupBox("Optimizer Backend")
-        layout = QVBoxLayout(group)
-        self.scipy_radio = QRadioButton("Scipy")
-        self.torch_radio = QRadioButton("PyTorch (Entropy-SGD)")
-        self.scipy_radio.setChecked(True)
-        radio_hbox = QHBoxLayout()
-        radio_hbox.addWidget(self.scipy_radio)
-        radio_hbox.addWidget(self.torch_radio)
-        layout.addLayout(radio_hbox)
-
-        self.scipy_params_box = QGroupBox("Scipy Parameters")
-        scipy_form = QFormLayout(self.scipy_params_box)
+        scipy_form = QFormLayout(group)
 
         self.scipy_method_combo = QComboBox()
         self.scipy_method_combo.addItems(["trust-constr", "L-BFGS-B", "Powell"])
@@ -1015,71 +1181,7 @@ class ExpfactTab(QWidget):
         self.scipy_method_combo.currentTextChanged.connect(self._update_tolerance_default)
         # Update tolerance to match the default optimizer from settings
         self._update_tolerance_default(settings.default_optimizer)
-        layout.addWidget(self.scipy_params_box)
-
-        self._create_torch_params_box(layout)
-        self.torch_params_box.setVisible(False)
-        self.scipy_radio.toggled.connect(self.scipy_params_box.setVisible)
-        self.torch_radio.toggled.connect(self.torch_params_box.setVisible)
         return group
-
-    def _create_torch_params_box(self, parent_layout):
-        """Creates the group box for PyTorch parameters."""
-        self.torch_params_box = QGroupBox("PyTorch (Entropy-SGD) Parameters")
-        main_torch_layout = QVBoxLayout(self.torch_params_box)
-        basic_params_form = QFormLayout()
-        self.torch_n_outer_spin = QSpinBox()
-        self.torch_n_outer_spin.setRange(100, 100000)
-        self.torch_n_outer_spin.setValue(4000)
-        self.torch_L_spin = QSpinBox()
-        self.torch_L_spin.setRange(1, 100)
-        self.torch_L_spin.setValue(15)
-        self.torch_lr_spin = QDoubleSpinBox()
-        self.torch_lr_spin.setDecimals(4)
-        self.torch_lr_spin.setSingleStep(0.1)
-        self.torch_lr_spin.setValue(1.0)
-        self.torch_eta_spin = QDoubleSpinBox()
-        self.torch_eta_spin.setDecimals(4)
-        self.torch_eta_spin.setSingleStep(0.1)
-        self.torch_eta_spin.setValue(0.5)
-        self.torch_clip_spin = QDoubleSpinBox()
-        self.torch_clip_spin.setDecimals(2)
-        self.torch_clip_spin.setSingleStep(0.1)
-        self.torch_clip_spin.setValue(0.0)
-        self.torch_force_cpu_cb = QCheckBox("Force CPU (even if GPU available)")
-
-        basic_params_form.addRow("Outer Iterations:", self.torch_n_outer_spin)
-        basic_params_form.addRow("Langevin Steps (L):", self.torch_L_spin)
-        basic_params_form.addRow("Outer Learning Rate (η):", self.torch_lr_spin)
-        basic_params_form.addRow("Inner SGLD Step (η'):", self.torch_eta_spin)
-        basic_params_form.addRow("Gradient Clip Value:", self.torch_clip_spin)
-        basic_params_form.addRow(self.torch_force_cpu_cb)
-        main_torch_layout.addLayout(basic_params_form)
-
-        gamma_group = QGroupBox("Gamma (γ) Schedule")
-        gamma_layout = QFormLayout(gamma_group)
-        self.gamma_schedule_combo = QComboBox()
-        self.gamma_schedule_combo.addItems(["Fixed", "Hybrid Two-Phase", "Exponential", "Saturating"])
-        gamma_layout.addRow("Schedule:", self.gamma_schedule_combo)
-        self.fixed_box = self._create_fixed_gamma_box()
-        self.exp_box = self._create_exp_gamma_box()
-        self.sat_box = self._create_sat_gamma_box()
-        self.hybrid_box = self._create_hybrid_gamma_box()
-        gamma_layout.addWidget(self.fixed_box)
-        gamma_layout.addWidget(self.exp_box)
-        gamma_layout.addWidget(self.sat_box)
-        gamma_layout.addWidget(self.hybrid_box)
-        self.gamma_schedule_combo.currentTextChanged.connect(self._update_gamma_box_visibility)
-        self._update_gamma_box_visibility("Fixed")
-        main_torch_layout.addWidget(gamma_group)
-        parent_layout.addWidget(self.torch_params_box)
-
-    def _update_gamma_box_visibility(self, text):
-        """Shows/hides gamma schedule options based on combo box selection."""
-        self.fixed_box.setVisible(text == "Fixed")
-        self.exp_box.setVisible(text.startswith("Exponential"))
-        self.sat_box.setVisible(text.startswith("Saturating"))
-        self.hybrid_box.setVisible(text == "Hybrid Two-Phase")
 
     def _update_tolerance_default(self, method):
         """Updates tolerance default value based on selected optimizer method."""
@@ -1095,76 +1197,6 @@ class ExpfactTab(QWidget):
         new_optimizer = settings.default_optimizer
         self.scipy_method_combo.setCurrentText(new_optimizer)
         self._update_tolerance_default(new_optimizer)
-
-    def _create_fixed_gamma_box(self):
-        """Creates the UI for a fixed gamma value."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_fixed_spin = QDoubleSpinBox()
-        self.torch_gamma_fixed_spin.setDecimals(8)
-        self.torch_gamma_fixed_spin.setSingleStep(1e-6)
-        self.torch_gamma_fixed_spin.setValue(1e-5)
-        form.addRow("Fixed Gamma:", self.torch_gamma_fixed_spin)
-        return box
-
-    def _create_exp_gamma_box(self):
-        """Creates the UI for an exponential gamma schedule."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_exp_start = QDoubleSpinBox()
-        self.torch_gamma_exp_start.setDecimals(8)
-        self.torch_gamma_exp_start.setSingleStep(1e-7)
-        self.torch_gamma_exp_start.setValue(8e-6)
-        self.torch_gamma_exp_end = QDoubleSpinBox()
-        self.torch_gamma_exp_end.setDecimals(8)
-        self.torch_gamma_exp_end.setSingleStep(1e-6)
-        self.torch_gamma_exp_end.setValue(1.5e-5)
-        form.addRow("Start Gamma:", self.torch_gamma_exp_start)
-        form.addRow("End Gamma:", self.torch_gamma_exp_end)
-        return box
-
-    def _create_sat_gamma_box(self):
-        """Creates the UI for a saturating gamma schedule."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_sat_max = QDoubleSpinBox()
-        self.torch_gamma_sat_max.setDecimals(8)
-        self.torch_gamma_sat_max.setSingleStep(1e-6)
-        self.torch_gamma_sat_max.setValue(1.8e-5)
-        self.torch_gamma_sat_tau = QSpinBox()
-        self.torch_gamma_sat_tau.setRange(100, 10000)
-        self.torch_gamma_sat_tau.setValue(1200)
-        form.addRow("Gamma Max (γ_max):", self.torch_gamma_sat_max)
-        form.addRow("Time Constant (τ):", self.torch_gamma_sat_tau)
-        return box
-
-    def _create_hybrid_gamma_box(self):
-        """Creates the UI for a hybrid two-phase gamma schedule."""
-        box = QWidget()
-        form = QFormLayout(box)
-        form.setContentsMargins(0,0,0,0)
-        self.torch_gamma_h_p1_gamma = QDoubleSpinBox()
-        self.torch_gamma_h_p1_gamma.setDecimals(8)
-        self.torch_gamma_h_p1_gamma.setSingleStep(1e-7)
-        self.torch_gamma_h_p1_gamma.setValue(5e-6)
-        self.torch_gamma_h_p1_dur = QSpinBox()
-        self.torch_gamma_h_p1_dur.setRange(0, 100000)
-        self.torch_gamma_h_p1_dur.setValue(1000)
-        self.torch_gamma_h_p2_gamma = QDoubleSpinBox()
-        self.torch_gamma_h_p2_gamma.setDecimals(8)
-        self.torch_gamma_h_p2_gamma.setSingleStep(1e-6)
-        self.torch_gamma_h_p2_gamma.setValue(1.2e-5)
-        self.torch_gamma_h_trans = QSpinBox()
-        self.torch_gamma_h_trans.setRange(0, 100000)
-        self.torch_gamma_h_trans.setValue(500)
-        form.addRow("Phase 1 Gamma:", self.torch_gamma_h_p1_gamma)
-        form.addRow("Phase 1 Duration:", self.torch_gamma_h_p1_dur)
-        form.addRow("Phase 2 Gamma:", self.torch_gamma_h_p2_gamma)
-        form.addRow("Transition Steps:", self.torch_gamma_h_trans)
-        return box
 
     def _open_peptide_exclusion_dialog(self):
         """Open dialog to select peptides to exclude from fitting."""
@@ -1338,25 +1370,10 @@ class ExpfactTab(QWidget):
             self.expfact_rand_spin.setValue(rand_steps)
 
         # --- Optimizer backend ---
-        if config.get("use_torch"):
-            self.torch_radio.setChecked(True)
-            torch_opts = config.get("torch_opts", {})
-            if "n_outer" in torch_opts:
-                self.torch_n_outer_spin.setValue(int(torch_opts["n_outer"]))
-            if "L" in torch_opts:
-                self.torch_L_spin.setValue(int(torch_opts["L"]))
-            if "lr" in torch_opts:
-                self.torch_lr_spin.setValue(float(torch_opts["lr"]))
-            if "eta" in torch_opts:
-                self.torch_eta_spin.setValue(float(torch_opts["eta"]))
-            if "grad_clip_value" in torch_opts:
-                self.torch_clip_spin.setValue(float(torch_opts["grad_clip_value"]))
-        else:
-            self.scipy_radio.setChecked(True)
-            if config.get("method"):
-                self.scipy_method_combo.setCurrentText(config["method"])
-            if config.get("tolerance") is not None:
-                self.expfact_tol_spin.setValue(config["tolerance"])
+        if config.get("method"):
+            self.scipy_method_combo.setCurrentText(config["method"])
+        if config.get("tolerance") is not None:
+            self.expfact_tol_spin.setValue(config["tolerance"])
 
     def _on_reg_ann_toggled(self, checked: bool):
         """Enable/disable annealing buttons and fade out controlled widgets."""
@@ -1430,6 +1447,8 @@ class ExpfactTab(QWidget):
                 "--seq", self.expfact_seq_edit.text(),
             ]
 
+        kint_ref = settings.kint_reference
+
         # Common args for both modes
         args.extend([
             "--temp", str(self.expfact_temp_spin.value()),
@@ -1439,6 +1458,7 @@ class ExpfactTab(QWidget):
             "--ncores", str(self.expfact_ncores_spin.value()),
             "--out", self.expfact_out_edit.text(),
             "--n-term-exclude", str(n_term_exclude),
+            "--kint-reference", kint_ref,
         ])
 
         if self.expfact_pfact_cb.isChecked() and self.expfact_pfact_edit.text():
@@ -1455,34 +1475,8 @@ class ExpfactTab(QWidget):
             exclude_str = ",".join(str(i) for i in self.excluded_peptide_indices)
             args.extend(["--exclude", exclude_str])
 
-        if self.scipy_radio.isChecked():
-            args.extend(["--method", self.scipy_method_combo.currentText()])
-            args.extend(["--tol", f"{self.expfact_tol_spin.value():.1e}"])
-        elif self.torch_radio.isChecked():
-            args.append("--torch")
-            if self.torch_force_cpu_cb.isChecked():
-                args.append("--force-cpu")
-
-            torch_opts = {
-                "n_outer": self.torch_n_outer_spin.value(),
-                "L": self.torch_L_spin.value(),
-                "lr": self.torch_lr_spin.value(),
-                "eta": self.torch_eta_spin.value(),
-                "grad_clip_value": self.torch_clip_spin.value()
-            }
-            schedule = self.gamma_schedule_combo.currentText()
-            if schedule == "Fixed":
-                torch_opts["gamma"] = self.torch_gamma_fixed_spin.value()
-            else:
-                scoping_dict = {}
-                if "Exponential" in schedule:
-                    scoping_dict = {"schedule": "exponential", "start": self.torch_gamma_exp_start.value(), "end": self.torch_gamma_exp_end.value()}
-                elif "Saturating" in schedule:
-                    scoping_dict = {"schedule": "saturating", "gamma_max": self.torch_gamma_sat_max.value(), "tau": self.torch_gamma_sat_tau.value()}
-                elif "Hybrid" in schedule:
-                    scoping_dict = {"schedule": "hybrid", "phase1_gamma": self.torch_gamma_h_p1_gamma.value(), "phase1_duration": self.torch_gamma_h_p1_dur.value(), "phase2_gamma": self.torch_gamma_h_p2_gamma.value(), "transition_steps": self.torch_gamma_h_trans.value()}
-                torch_opts["gamma_scoping"] = scoping_dict
-            args.extend(["--torch_opts", json.dumps(torch_opts)])
+        args.extend(["--method", self.scipy_method_combo.currentText()])
+        args.extend(["--tol", f"{self.expfact_tol_spin.value():.1e}"])
 
         # Add bounds from settings
         args.extend(["--lower-bound", str(settings.pfact_lower_bound)])
@@ -1495,5 +1489,46 @@ class ExpfactTab(QWidget):
                                     "Please click 'Configure' to set up annealing stages first.")
                 return
             args.extend(["--anneal-config", self._anneal_config_path])
+
+        # --- Back-Exchange correction args ---
+        if self.bx_enable_cb.isChecked():
+            mode_idx = self.bx_mode_combo.currentIndex()  # 0=Based on MaxD, 1=No MaxD
+
+            if mode_idx == 0:  # Based on MaxD
+                bx_mode = "maxd"
+                if self.bx_maxd_file_radio.isChecked():
+                    maxd_path = self.bx_maxd_edit.text().strip()
+                    if not maxd_path:
+                        QMessageBox.warning(
+                            self, "MaxD File Required",
+                            "You selected 'Use MaxD file' but no file was provided.\n\n"
+                            "Please browse for a .mxd file or switch to "
+                            "'Use last timepoint' mode."
+                        )
+                        return
+                else:
+                    maxd_path = ""
+            else:  # No MaxD — joint fit
+                bx_mode = "joint"
+                maxd_path = ""
+
+            # norm_method is already forced to 3 by the GUI, but ensure it in args too.
+            if use_dynamix and "--norm_method" in args:
+                i = args.index("--norm_method")
+                args[i + 1] = "3"
+            if use_dynamix and "--d2o_perc" in args:
+                i = args.index("--d2o_perc")
+                del args[i:i + 2]
+
+            args.extend([
+                "--bx-correct",
+                "--bx-mode", bx_mode,
+                "--quench-ph", f"{self.bx_quench_ph_spin.value():.4f}",
+                "--quench-temp", f"{self.bx_quench_temp_spin.value():.4f}",
+                "--tau-lower", f"{self.bx_tau_lower_spin.value() / 60.0:.6f}",
+                "--tau-upper", f"{self.bx_tau_upper_spin.value() / 60.0:.6f}",
+            ])
+            if maxd_path:
+                args.extend(["--maxd", maxd_path])
 
         self.main_window._run_script("exPfact.py", args)

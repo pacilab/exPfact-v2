@@ -36,6 +36,63 @@ def write_pfact(fout_name: str, params: np.ndarray) -> None:
             f.write(f"{i + 1} {value}\n")
 
 
+def write_tau(fout_name: str, tau: np.ndarray) -> None:
+    """
+    Write per-peptide effective back-exchange times to a .tau file.
+
+    File format: ``<peptide_index_1based> <tau_hours>`` per line.
+    """
+    base_name = str(fout_name)
+    if base_name.endswith(".tau"):
+        base_name = base_name[:-4]
+    with open(base_name + ".tau", "w") as f:
+        for i, value in enumerate(tau):
+            f.write(f"{i + 1} {value:.8e}\n")
+
+
+def write_bx_pct(
+    fout_name: str,
+    tau: np.ndarray,
+    kback: np.ndarray,
+    assignments: np.ndarray,
+    n_term_exclude: int = 1,
+) -> None:
+    """
+    Write per-peptide back-exchange diagnostic as a CSV file (.bx_pct.csv).
+
+    For each peptide j:
+        BX%_j = 100 * (1 - sum_i exp(-kback[j,i] * tau_j) / N_j)
+    where N_j is the number of exchangeable amides (i.e., kback[j,i] >= 0
+    within the peptide window, after skipping the first amide).
+
+    Columns: ``peptide,start,end,tau_hr,N_amides,D_max_Da,BX_pct``
+    """
+    base_name = str(fout_name)
+    if base_name.endswith(".bx_pct.csv"):
+        base_name = base_name[:-11]
+    elif base_name.endswith(".bx_pct"):
+        base_name = base_name[:-7]
+    n_pep = len(assignments)
+    with open(base_name + ".bx_pct.csv", "w") as f:
+        f.write("peptide,start,end,tau_hr,N_amides,D_max_Da,BX_pct\n")
+        for j in range(n_pep):
+            start = int(assignments[j, 1])
+            end = int(assignments[j, 2])
+            d_max = 0.0
+            n_amides = 0
+            for k in range(start + n_term_exclude - 1, end):
+                kb = kback[j, k]
+                if kb < 0:
+                    continue
+                n_amides += 1
+                d_max += float(np.exp(-kb * tau[j]))
+            bx_pct = 100.0 * (1.0 - d_max / n_amides) if n_amides > 0 else 0.0
+            f.write(
+                f"{j + 1},{start},{end},{tau[j]:.6e},{n_amides},"
+                f"{d_max:.6e},{bx_pct:.3f}\n"
+            )
+
+
 def write_dpred(
     output_file: str,
     dpred: np.ndarray,
@@ -130,10 +187,8 @@ def write_fitting_settings(
     random_search_steps: int,
     perturb_std: Optional[float],
     perturb_dist: str,
-    use_torch: bool,
     method: str,
     tolerance: float,
-    torch_opts: Optional[Dict[str, Any]],
     lower_bound: Optional[float],
     upper_bound: Optional[float],
     default_lower_bound: float,
@@ -146,6 +201,12 @@ def write_fitting_settings(
     dynamix_norm_method: Optional[str] = None,
     dynamix_d2o_perc: Optional[float] = None,
     dynamix_input_time_unit: Optional[str] = None,
+    bx_correct: bool = False,
+    bx_mode: Optional[str] = None,
+    quench_pH: Optional[float] = None,
+    quench_temp: Optional[float] = None,
+    maxd_file: Optional[str] = None,
+    maxd_source: Optional[str] = None,
 ) -> None:
     """
     Write all fitting settings to a plain text file.
@@ -186,14 +247,10 @@ def write_fitting_settings(
         Standard deviation for perturbation.
     perturb_dist : str
         Distribution for perturbation ('normal' or 'uniform').
-    use_torch : bool
-        Whether PyTorch backend is used.
     method : str
         SciPy optimizer method.
     tolerance : float
         Optimizer tolerance.
-    torch_opts : Optional[Dict[str, Any]]
-        PyTorch optimizer options.
     lower_bound : Optional[float]
         User-specified lower bound for ln(P).
     upper_bound : Optional[float]
@@ -285,26 +342,32 @@ def write_fitting_settings(
 
         # Optimizer Section
         f.write("[OPTIMIZER]\n")
-        if use_torch:
-            f.write("Backend: pytorch\n")
-            if torch_opts:
-                f.write(f"Device: {torch_opts.get('device', 'cpu')}\n")
-                f.write(f"n_outer: {torch_opts.get('n_outer', 'default')}\n")
-                f.write(f"L: {torch_opts.get('L', 'default')}\n")
-                f.write(f"lr: {torch_opts.get('lr', 'default')}\n")
-                f.write(f"eta: {torch_opts.get('eta', 'default')}\n")
-                f.write(f"grad_clip_value: {torch_opts.get('grad_clip_value', 'default')}\n")
-                f.write(f"gamma schedule: {torch_opts.get('gamma_schedule', 'default')}\n")
-        else:
-            f.write("Backend: scipy\n")
-            f.write(f"Method: {method}\n")
-            f.write(f"Tolerance: {tolerance}\n")
+        f.write("Backend: scipy\n")
+        f.write(f"Method: {method}\n")
+        f.write(f"Tolerance: {tolerance}\n")
         f.write("\n")
 
         # Bounds Section
         f.write("[BOUNDS]\n")
         f.write(f"Lower bound (ln P): {eff_lower}\n")
         f.write(f"Upper bound (ln P): {eff_upper}\n")
+        f.write("\n")
+
+        # Back-exchange correction section
+        f.write("[BACK-EXCHANGE CORRECTION]\n")
+        f.write(f"Enabled: {'Yes' if bx_correct else 'No'}\n")
+        if bx_correct:
+            f.write(f"Strategy: {bx_mode or 'auto'}\n")
+            f.write(f"Quench pH: {quench_pH}\n")
+            f.write(f"Quench temperature: {quench_temp} K\n")
+            f.write(f"MaxD file: {maxd_file or 'None'}\n")
+            if maxd_source:
+                _src_label = {
+                    "file": "MaxD file provided by user",
+                    "last_timepoint": "Last labeled timepoint of dexp (APPROXIMATION; "
+                                      "overestimates tau for protected regions)",
+                }.get(maxd_source, maxd_source)
+                f.write(f"MaxD source: {_src_label}\n")
         f.write("\n")
 
         f.write(f"{separator}\n")
