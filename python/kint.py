@@ -21,7 +21,7 @@ def calculate_kint_for_sequence(
     seq: str,
     temperature: float,
     pH: float,
-    reference: str = "3Ala"
+    reference: str = "PDLA"
 ) -> Tuple[np.ndarray, List[int]]:
     """
     Compute the forward intrinsic exchange rate (kint) for each residue.
@@ -39,7 +39,7 @@ def calculate_kint_for_sequence(
     pH : float
         pH of the solution.
     reference : str
-        Exchange model ("3Ala" or "PDLA"). Default is "3Ala".
+        Exchange model ("PDLA" or "3Ala"). Default is "PDLA".
 
     Returns
     -------
@@ -74,7 +74,7 @@ def calculate_kint_per_residue(
     length: int,
     temperature: float,
     pH: float,
-    reference: str = "3Ala"
+    reference: str = "PDLA"
 ) -> float:
     """
     Compute intrinsic exchange rate for one residue.

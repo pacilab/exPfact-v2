@@ -60,6 +60,43 @@ def read_seq(seq_file: Union[str, Path]) -> str:
         return f.read().strip()
 
 
+def read_maxd(maxd_file: Union[str, Path]) -> np.ndarray:
+    """
+    Read a MaxD (fully-deuterated control) file.
+
+    File format: one floating-point value per line (or whitespace-separated
+    on a single line), giving the measured absolute uptake (Da) of the
+    fully-deuterated control for each peptide, in the SAME order as the
+    rows of the .dexp / assignments file.
+
+    Lines may optionally be prefixed by the 1-based peptide index, in which
+    case the first column is the index and the second column is the value.
+
+    Parameters
+    ----------
+    maxd_file : str or Path
+        Path to the MaxD file.
+
+    Returns
+    -------
+    np.ndarray
+        1D array of MaxD uptake values (Da), one per peptide.
+    """
+    values: List[float] = []
+    with open(maxd_file, "r") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            if len(parts) == 1:
+                values.append(float(parts[0]))
+            elif len(parts) >= 2:
+                # peptide_idx value  (we trust order; idx is just a label)
+                values.append(float(parts[1]))
+    return np.asarray(values, dtype=float)
+
+
 def read_pfact(pfact_file: Union[str, Path]) -> np.ndarray:
     """
     Reads protection factors.
@@ -743,7 +780,7 @@ def read_dynamix(
     norm_method : str
         Normalization method: '1' = theoretical MaxUptake × D2O%;
         '2' = fully deuterated reference (last timepoint);
-        '3' = no normalization (raw Da — not compatible with ExPfact fitting).
+        '3' = no normalization (raw Da — required when fitting with --bx-correct).
     d2o_perc : float, optional
         D2O percentage of the labeling buffer. Required when norm_method='1'.
     input_time_unit : str

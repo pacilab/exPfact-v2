@@ -15,11 +15,28 @@ import argparse
 import numpy as np
 from typing import Dict, List, Optional
 
-from calc_dpred import calculate_dpred
+from calc_dpred import calculate_dpred, calculate_dpred_bx
 from kint import calculate_kint_for_sequence
+from kback import build_kback_matrix
 from read import read_assignments, read_pfact, read_seq, read_time_points
 from write import write_dpred, write_combined_replicates
 from logger import log
+
+
+def read_tau(tau_file: str) -> np.ndarray:
+    """Read a .tau file (idx tau per line) and return the tau values."""
+    vals: List[float] = []
+    with open(tau_file, "r") as f:
+        for raw in f:
+            line = raw.strip()
+            if not line or line.startswith("#"):
+                continue
+            parts = line.split()
+            if len(parts) == 1:
+                vals.append(float(parts[0]))
+            else:
+                vals.append(float(parts[1]))
+    return np.asarray(vals, dtype=float)
 
 
 def calculate_n_amides(assignments: np.ndarray, kint: np.ndarray, n_term_exclude: int = 1) -> np.ndarray:
@@ -64,7 +81,10 @@ def run_pfact2dpred(
     nrep: int = 1,
     eps: float = 0.0,
     n_term_exclude: int = 1,
-    absolute: bool = False
+    absolute: bool = False,
+    tau_file: Optional[str] = None,
+    quench_pH: float = 2.5,
+    quench_temp: float = 273.15,
 ) -> None:
     """
     Run the protection factor to deuterium uptake prediction process.
@@ -113,20 +133,36 @@ def run_pfact2dpred(
         res1, resn, sequence, temp, pH
     )
 
-    # Calculate n_amides once if absolute mode is requested
+    # BX-correction path: requires a .tau file and quench conditions; output is absolute Da.
+    bx_on = tau_file is not None
+    if bx_on:
+        log.info(f"BX path: tau file = {tau_file}, quench pH = {quench_pH}, T = {quench_temp} K")
+        tau = read_tau(tau_file)
+        if len(tau) != len(assignments):
+            raise ValueError(
+                f"tau length ({len(tau)}) does not match number of peptides ({len(assignments)})."
+            )
+        kback = build_kback_matrix(sequence, assignments, quench_temp, quench_pH)
+
+    # Calculate n_amides once if absolute mode is requested (non-BX path only)
     n_amides = None
-    if absolute:
+    if absolute and not bx_on:
         n_amides = calculate_n_amides(assignments, kint, n_term_exclude)
         log.info(f"Calculated exchangeable amides: min={n_amides.min():.0f}, max={n_amides.max():.0f}, mean={n_amides.mean():.1f}")
 
     outfiles: List[str] = []
     for i in range(1, nrep + 1):
         outfile = f"{out}{i}" if nrep > 1 else out
-        dpred = calculate_dpred(pfact, times, kint, assignments, n_term_exclude)
-
-        # Convert to absolute values if requested
-        if absolute:
-            dpred = dpred * n_amides[:, np.newaxis]
+        if bx_on:
+            dpred = calculate_dpred_bx(
+                np.asarray(pfact, dtype=float),
+                np.asarray(tau, dtype=float),
+                times, kint, kback, assignments, n_term_exclude,
+            )
+        else:
+            dpred = calculate_dpred(pfact, times, kint, assignments, n_term_exclude)
+            if absolute:
+                dpred = dpred * n_amides[:, np.newaxis]
 
         write_dpred(outfile, dpred, times, eps)
         outfiles.append(f"{outfile}.Dpred")
@@ -152,6 +188,9 @@ if __name__ == '__main__':
     parser.add_argument("--eps", type=float, default=0.0)
     parser.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default=1)")
     parser.add_argument("--absolute", action="store_true", help="Output absolute deuterium counts instead of normalized (0-1) fractional uptake")
+    parser.add_argument("--tau", type=str, default=None, help="Path to a .tau file (per-peptide effective back-exchange times). When set, the forward model uses Eq. (7) and outputs absolute uptake (Da).")
+    parser.add_argument("--quench-ph", type=float, default=2.5, help="Quench pH for k_back (default: 2.5).")
+    parser.add_argument("--quench-temp", type=float, default=273.15, help="Quench temperature in Kelvin (default: 273.15).")
 
     args = parser.parse_args()
 
@@ -167,5 +206,8 @@ if __name__ == '__main__':
         nrep=args.nrep,
         eps=args.eps,
         n_term_exclude=getattr(args, 'n_term_exclude', 1),
-        absolute=args.absolute
+        absolute=args.absolute,
+        tau_file=args.tau,
+        quench_pH=args.quench_ph,
+        quench_temp=args.quench_temp,
     )
