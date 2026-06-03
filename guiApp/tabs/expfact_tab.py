@@ -15,7 +15,7 @@ from PyQt6.QtWidgets import (
     QPushButton, QSpinBox, QDoubleSpinBox, QCheckBox, QComboBox,
     QGroupBox, QRadioButton, QMessageBox, QFileDialog, QDialog,
     QTableWidget, QTableWidgetItem, QHeaderView, QDialogButtonBox,
-    QAbstractItemView, QStyledItemDelegate, QStyle
+    QAbstractItemView, QStyledItemDelegate, QStyle, QScrollArea
 )
 from PyQt6.QtCore import pyqtSignal, Qt
 from PyQt6.QtGui import QColor, QBrush, QPalette
@@ -350,7 +350,8 @@ class DexpFillDialog(QDialog):
                     sequence = read_seq(seq_file)
                     assignments_arr = read_assignments(ass_file)
                     kint_arr, _ = calculate_kint_for_sequence(
-                        1, len(sequence), sequence, temperature, pH
+                        1, len(sequence), sequence, temperature, pH,
+                        reference=settings.kint_reference,
                     )
                 except Exception as e:
                     QMessageBox.warning(
@@ -493,9 +494,18 @@ class ExpfactTab(QWidget):
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
         main_layout = QVBoxLayout(self)
+        main_layout.setContentsMargins(0, 0, 0, 0) # Remove margins so scroll area fills the tab
+
+        scroll_area = QScrollArea()
+        scroll_area.setWidgetResizable(True)
+        scroll_area.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        scroll_content = QWidget()
+        content_layout = QVBoxLayout(scroll_content)
 
         input_group = self._create_input_group()
         general_group = self._create_general_group()
+        self.bx_group = self._create_bx_group()
         self.init_group = self._create_init_group()
         optimizer_group = self._create_optimizer_group()
 
@@ -503,12 +513,16 @@ class ExpfactTab(QWidget):
         run_button.setObjectName("run_button_expfact")
         run_button.clicked.connect(self._run_expfact_fitting)
 
-        main_layout.addWidget(input_group)
-        main_layout.addWidget(general_group)
-        main_layout.addWidget(self.init_group)
-        main_layout.addWidget(optimizer_group)
-        main_layout.addWidget(run_button)
-        main_layout.addStretch()
+        content_layout.addWidget(input_group)
+        content_layout.addWidget(general_group)
+        content_layout.addWidget(self.bx_group)
+        content_layout.addWidget(self.init_group)
+        content_layout.addWidget(optimizer_group)
+        content_layout.addWidget(run_button)
+        content_layout.addStretch()
+
+        scroll_area.setWidget(scroll_content)
+        main_layout.addWidget(scroll_area)
 
     def _create_input_group(self):
         """Creates the 'Input Files' group box."""
@@ -895,6 +909,168 @@ class ExpfactTab(QWidget):
 
         return group
 
+    def _create_bx_group(self):
+        """Creates the 'Back-Exchange Correction' group box."""
+        group = QGroupBox("Back-Exchange Correction")
+        form = QFormLayout(group)
+
+        # --- Enable toggle (no tooltip) ---
+        self.bx_enable_cb = QCheckBox("Enable BX correction (--bx-correct)")
+        form.addRow(self.bx_enable_cb)
+
+        # --- Strategy: 2 options ---
+        self.bx_mode_combo = QComboBox()
+        self.bx_mode_combo.addItems([
+            "Based on MaxD",
+            "No MaxD (joint fit)",
+        ])
+        form.addRow("Strategy (--bx-mode):", self.bx_mode_combo)
+
+        # --- MaxD source sub-section (only shown for "Based on MaxD") ---
+        self._bx_maxd_source_widget = QWidget()
+        src_layout = QVBoxLayout(self._bx_maxd_source_widget)
+        src_layout.setContentsMargins(0, 2, 0, 2)
+        src_layout.setSpacing(4)
+
+        self.bx_maxd_last_tp_radio = QRadioButton("Use last timepoint of dexp as MaxD substitute")
+        self.bx_maxd_file_radio = QRadioButton("Use MaxD file (.mxd):")
+        self.bx_maxd_last_tp_radio.setChecked(True)
+
+        hb_mxd = QHBoxLayout()
+        hb_mxd.setContentsMargins(20, 0, 0, 0)
+        self.bx_maxd_edit = QLineEdit()
+        self.bx_maxd_edit.setPlaceholderText("One absolute-uptake (Da) value per peptide")
+        self.bx_maxd_edit.setEnabled(False)
+        self.bx_maxd_browse_btn = QPushButton("Browse...")
+        self.bx_maxd_browse_btn.setEnabled(False)
+        self.bx_maxd_browse_btn.clicked.connect(self._browse_maxd_file)
+        hb_mxd.addWidget(self.bx_maxd_edit)
+        hb_mxd.addWidget(self.bx_maxd_browse_btn)
+
+        src_layout.addWidget(self.bx_maxd_last_tp_radio)
+        src_layout.addWidget(self.bx_maxd_file_radio)
+        src_layout.addLayout(hb_mxd)
+
+        self.bx_maxd_file_radio.toggled.connect(self.bx_maxd_edit.setEnabled)
+        self.bx_maxd_file_radio.toggled.connect(self.bx_maxd_browse_btn.setEnabled)
+        self.bx_maxd_last_tp_radio.toggled.connect(self._update_bx_status_label)
+        self.bx_maxd_file_radio.toggled.connect(self._update_bx_status_label)
+
+        form.addRow("MaxD Source:", self._bx_maxd_source_widget)
+
+        # --- Quench conditions (no tooltips) ---
+        self.bx_quench_ph_spin = QDoubleSpinBox()
+        self.bx_quench_ph_spin.setRange(0.0, 14.0)
+        self.bx_quench_ph_spin.setDecimals(2)
+        self.bx_quench_ph_spin.setSingleStep(0.1)
+        self.bx_quench_ph_spin.setValue(2.5)
+        form.addRow("Quench pH (--quench-ph):", self.bx_quench_ph_spin)
+
+        self.bx_quench_temp_spin = QDoubleSpinBox()
+        self.bx_quench_temp_spin.setRange(0.0, 500.0)
+        self.bx_quench_temp_spin.setDecimals(2)
+        self.bx_quench_temp_spin.setSingleStep(0.5)
+        self.bx_quench_temp_spin.setValue(273.15)
+        self.bx_quench_temp_spin.setSuffix(" K")
+        form.addRow("Quench Temperature (--quench-temp):", self.bx_quench_temp_spin)
+
+        # --- Tau bounds ---
+        self.bx_tau_lower_spin = QDoubleSpinBox()
+        self.bx_tau_lower_spin.setDecimals(1)
+        self.bx_tau_lower_spin.setRange(0.1, 60.0)
+        self.bx_tau_lower_spin.setSingleStep(0.5)
+        self.bx_tau_lower_spin.setValue(3.0)
+        self.bx_tau_lower_spin.setSuffix(" min")
+        form.addRow("τ lower bound (--tau-lower):", self.bx_tau_lower_spin)
+
+        self.bx_tau_upper_spin = QDoubleSpinBox()
+        self.bx_tau_upper_spin.setDecimals(1)
+        self.bx_tau_upper_spin.setRange(1.0, 600.0)
+        self.bx_tau_upper_spin.setSingleStep(1.0)
+        self.bx_tau_upper_spin.setValue(15.0)
+        self.bx_tau_upper_spin.setSuffix(" min")
+        form.addRow("τ upper bound (--tau-upper):", self.bx_tau_upper_spin)
+
+        # --- Status label ---
+        self.bx_status_label = QLabel()
+        self.bx_status_label.setWordWrap(True)
+        self.bx_status_label.setStyleSheet("color: gray; font-style: italic;")
+        form.addRow("", self.bx_status_label)
+
+        # --- Wire up signals ---
+        self.bx_enable_cb.toggled.connect(self._on_bx_enable_toggled)
+        self.bx_mode_combo.currentIndexChanged.connect(self._on_bx_mode_changed)
+        self._on_bx_enable_toggled(False)
+
+        return group
+
+    def _on_bx_enable_toggled(self, on: bool) -> None:
+        """Enable/disable BX child controls; force norm_method when enabling."""
+        for w in (
+            self.bx_mode_combo,
+            self._bx_maxd_source_widget,
+            self.bx_quench_ph_spin,
+            self.bx_quench_temp_spin,
+            self.bx_tau_lower_spin,
+            self.bx_tau_upper_spin,
+        ):
+            w.setEnabled(on)
+
+        if hasattr(self, "dynamix_norm_combo"):
+            model = self.dynamix_norm_combo.model()
+            if on:
+                self.dynamix_norm_combo.setCurrentIndex(2)
+                for i in [0, 1]:
+                    item = model.item(i)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+            else:
+                for i in [0, 1]:
+                    item = model.item(i)
+                    item.setFlags(
+                        item.flags() | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                    )
+
+        self._on_bx_mode_changed(self.bx_mode_combo.currentIndex())
+
+    def _on_bx_mode_changed(self, idx: int) -> None:
+        """Show/hide MaxD source section based on selected strategy."""
+        self._bx_maxd_source_widget.setVisible(idx == 0)
+        self._update_bx_status_label()
+
+    def _update_bx_status_label(self) -> None:
+        """Refresh the context-sensitive info label below the BX controls."""
+        if not self.bx_enable_cb.isChecked():
+            self.bx_status_label.setText(
+                "When enabled: DynamX --norm_method is forced to 3 (raw Da); "
+                "outputs include .tau and .bx_pct."
+            )
+            return
+        idx = self.bx_mode_combo.currentIndex()
+        if idx == 1:
+            self.bx_status_label.setText(
+                "Fits per-peptide tau simultaneously with lnP. "
+                "No MaxD needed; outputs include .tau and .bx_pct."
+            )
+        elif self.bx_maxd_file_radio.isChecked():
+            self.bx_status_label.setText(
+                "Solves tau per peptide from the .mxd file before fitting lnP. "
+                "Most accurate when a fully-deuterated control is available."
+            )
+        else:
+            self.bx_status_label.setText(
+                "Uses the last labeled timepoint as an approximate MaxD substitute. "
+                "Overestimates tau for highly-protected peptides."
+            )
+
+    def _browse_maxd_file(self) -> None:
+        """Open file browser filtered to .mxd files."""
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Select MaxD File", "",
+            "MaxD Files (*.mxd);;All Files (*)",
+        )
+        if file_path:
+            self.bx_maxd_edit.setText(file_path)
+
     def _create_init_group(self):
         """Creates the 'Initialization' group box."""
         group = QGroupBox("Initialization")
@@ -1271,6 +1447,8 @@ class ExpfactTab(QWidget):
                 "--seq", self.expfact_seq_edit.text(),
             ]
 
+        kint_ref = settings.kint_reference
+
         # Common args for both modes
         args.extend([
             "--temp", str(self.expfact_temp_spin.value()),
@@ -1280,6 +1458,7 @@ class ExpfactTab(QWidget):
             "--ncores", str(self.expfact_ncores_spin.value()),
             "--out", self.expfact_out_edit.text(),
             "--n-term-exclude", str(n_term_exclude),
+            "--kint-reference", kint_ref,
         ])
 
         if self.expfact_pfact_cb.isChecked() and self.expfact_pfact_edit.text():
@@ -1310,5 +1489,58 @@ class ExpfactTab(QWidget):
                                     "Please click 'Configure' to set up annealing stages first.")
                 return
             args.extend(["--anneal-config", self._anneal_config_path])
+
+        # --- Back-Exchange correction args ---
+        if self.bx_enable_cb.isChecked():
+            mode_idx = self.bx_mode_combo.currentIndex()  # 0=Based on MaxD, 1=No MaxD
+
+            if mode_idx == 0:  # Based on MaxD
+                bx_mode = "maxd"
+                if self.bx_maxd_file_radio.isChecked():
+                    maxd_path = self.bx_maxd_edit.text().strip()
+                    if not maxd_path:
+                        QMessageBox.warning(
+                            self, "MaxD File Required",
+                            "You selected 'Use MaxD file' but no file was provided.\n\n"
+                            "Please browse for a .mxd file or switch to "
+                            "'Use last timepoint' mode."
+                        )
+                        return
+                else:
+                    maxd_path = ""
+                    resp = QMessageBox.question(
+                        self, "Last Timepoint as MaxD",
+                        "The last labeled timepoint of dexp will be used as an "
+                        "approximate MaxD substitute.\n\n"
+                        "This overestimates tau for highly-protected peptides whose "
+                        "forward exchange has not yet saturated.\n\n"
+                        "Continue?",
+                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
+                        QMessageBox.StandardButton.Yes,
+                    )
+                    if resp != QMessageBox.StandardButton.Yes:
+                        return
+            else:  # No MaxD — joint fit
+                bx_mode = "joint"
+                maxd_path = ""
+
+            # norm_method is already forced to 3 by the GUI, but ensure it in args too.
+            if use_dynamix and "--norm_method" in args:
+                i = args.index("--norm_method")
+                args[i + 1] = "3"
+            if use_dynamix and "--d2o_perc" in args:
+                i = args.index("--d2o_perc")
+                del args[i:i + 2]
+
+            args.extend([
+                "--bx-correct",
+                "--bx-mode", bx_mode,
+                "--quench-ph", f"{self.bx_quench_ph_spin.value():.4f}",
+                "--quench-temp", f"{self.bx_quench_temp_spin.value():.4f}",
+                "--tau-lower", f"{self.bx_tau_lower_spin.value() / 60.0:.6f}",
+                "--tau-upper", f"{self.bx_tau_upper_spin.value() / 60.0:.6f}",
+            ])
+            if maxd_path:
+                args.extend(["--maxd", maxd_path])
 
         self.main_window._run_script("exPfact.py", args)

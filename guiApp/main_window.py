@@ -11,6 +11,7 @@ imported from the 'tabs' module and added to the main window's tab widget.
 import sys
 import os
 import json
+from datetime import datetime
 from PyQt6.QtWidgets import (
     QMainWindow, QTabWidget, QWidget, QVBoxLayout, QHBoxLayout,
     QTextEdit, QMessageBox, QStatusBar, QFileDialog, QPushButton, QLabel
@@ -118,15 +119,19 @@ class ExPfactGUI(QMainWindow):
         tab = QWidget()
         layout = QVBoxLayout(tab)
 
-        # Header with clear button
+        # Header with action buttons
         header_layout = QHBoxLayout()
         header_label = QLabel("<b>Console Output</b> - All script output and messages are displayed here.")
         header_label.setStyleSheet("font-style: italic; color: gray;")
+        save_session_btn = QPushButton("Save Session")
+        save_session_btn.setMaximumWidth(150)
+        save_session_btn.clicked.connect(self._save_console_session)
         clear_console_btn = QPushButton("Clear Console")
         clear_console_btn.setMaximumWidth(150)
         clear_console_btn.clicked.connect(self._clear_console)
         header_layout.addWidget(header_label)
         header_layout.addStretch()
+        header_layout.addWidget(save_session_btn)
         header_layout.addWidget(clear_console_btn)
         layout.addLayout(header_layout)
 
@@ -151,6 +156,24 @@ class ExPfactGUI(QMainWindow):
         """Clears the console output area."""
         self.log_output_area.clear()
         self._log_message("<i>Console cleared.</i>")
+
+    def _save_console_session(self):
+        """Save all current console output to a timestamped .txt file."""
+        text = self.log_output_area.toPlainText()
+        if not text.strip():
+            QMessageBox.information(self, "Nothing to Save", "The console is empty.")
+            return
+        timestamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+        filename = f"session_{timestamp}.txt"
+        save_dir = settings.logs_dir
+        os.makedirs(save_dir, exist_ok=True)
+        save_path = os.path.join(save_dir, filename)
+        try:
+            with open(save_path, "w", encoding="utf-8") as f:
+                f.write(text)
+            self._log_message(f"<i>Session saved to: {save_path}</i>")
+        except OSError as e:
+            QMessageBox.warning(self, "Save Failed", f"Could not save session:\n{e}")
 
     def _on_settings_changed(self):
         """Handle settings changes - update working directory."""
