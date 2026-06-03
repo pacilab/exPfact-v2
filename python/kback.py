@@ -9,8 +9,98 @@ GPL-2.0 License
 
 from math import log10
 import numpy as np
-from typing import List, Tuple
+from typing import List, Tuple, Sequence
 import constants_DH as cst
+
+
+def calculate_kback_for_peptide(
+    peptide_seq: str,
+    quench_temp: float,
+    quench_pH: float,
+) -> np.ndarray:
+    """
+    Per-peptide intrinsic back-exchange rates (in H2O, quench conditions).
+
+    Terminal corrections are applied locally: the N-terminal effect lands on
+    local residue 2 and the C-terminal effect on the last residue of the
+    peptide. The first residue of the peptide (i_j) is lost on digestion and
+    is returned as -1. Prolines are returned as -1.
+
+    Parameters
+    ----------
+    peptide_seq : str
+        Subsequence of the peptide (one-letter codes), length N_j + 1.
+    quench_temp : float
+        Quench temperature in Kelvin (e.g. 273.15).
+    quench_pH : float
+        Quench pH (e.g. 2.5).
+
+    Returns
+    -------
+    np.ndarray
+        kback array of length len(peptide_seq) (hr^-1). -1 for the first
+        amide and for prolines.
+    """
+    L = len(peptide_seq)
+    kback = np.full(L, -1.0)
+    res1 = ""
+    for local_pos, res2 in enumerate(peptide_seq, start=1):
+        if not res1:
+            res1 = res2
+            continue
+        if res2 in {"P", "B"}:
+            kback[local_pos - 1] = -1.0
+        else:
+            kback[local_pos - 1] = calculate_kback_per_residue(
+                res1, res2, local_pos, L, quench_temp, quench_pH
+            )
+        res1 = res2
+    return kback
+
+
+def build_kback_matrix(
+    seq: str,
+    assignments: Sequence[Sequence[int]],
+    quench_temp: float,
+    quench_pH: float,
+) -> np.ndarray:
+    """
+    Build the [n_peptides, n_residues] back-exchange-rate matrix.
+
+    Each row holds the per-residue back-exchange rates for one peptide,
+    with -1 outside the peptide window, at the first amide (i_j), and at
+    prolines. The kernel in calc_dpred.pyx interprets any entry < 0 as
+    "skip the BX factor".
+
+    Parameters
+    ----------
+    seq : str
+        Full protein sequence (one-letter codes).
+    assignments : sequence of (idx, start_1based, end_1based)
+        Peptide assignment matrix (same shape used elsewhere in the code).
+    quench_temp : float
+        Quench temperature in Kelvin.
+    quench_pH : float
+        Quench pH.
+
+    Returns
+    -------
+    np.ndarray, shape (n_peptides, n_residues)
+        Back-exchange rate matrix (hr^-1) with -1 sentinels.
+    """
+    n_pep = len(assignments)
+    n_res = len(seq)
+    kback = np.full((n_pep, n_res), -1.0, dtype=np.float64)
+    for i, row in enumerate(assignments):
+        start = int(row[1])
+        end = int(row[2])
+        peptide_seq = seq[start - 1:end]
+        local = calculate_kback_for_peptide(peptide_seq, quench_temp, quench_pH)
+        # Place local rates at global 0-based indices start-1 .. end-1.
+        for local_idx in range(len(peptide_seq)):
+            global_idx = start - 1 + local_idx
+            kback[i, global_idx] = local[local_idx]
+    return kback
 
 
 def calculate_kback_for_sequence(
