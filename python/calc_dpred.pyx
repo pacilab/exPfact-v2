@@ -107,3 +107,113 @@ def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,
     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake(rates, assignments, time_points, n_term_exclude)
     return dpred
+
+
+def compute_peptide_uptake_bx(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,
+                              cnp.ndarray[DTYPE_t, ndim=2] kback,
+                              cnp.ndarray[DTYPE_t, ndim=1] tau,
+                              cnp.ndarray[ITYPE_t, ndim=2] assignments,
+                              cnp.ndarray[DTYPE_t, ndim=1] time_points,
+                              int n_term_exclude=1) -> cnp.ndarray:
+    """
+    Absolute uptake (Da) per peptide per time point, with back-exchange.
+
+    Implements Eq. (7) of exPfact 2.0:
+        D_hat_j(t) = sum_i (1 - exp(-r_i * t)) * exp(-kback[j,i] * tau_j)
+
+    Residues with kint == -1 (proline / non-exchangeable) or kback < 0
+    (outside the peptide window, proline, or first amide) are skipped.
+
+    Parameters
+    ----------
+    residue_rates : per-residue forward exchange rates (kint / (1+P)),
+                    with -1 sentinels at non-exchangeable positions.
+    kback         : [n_peptides, n_residues] back-exchange rates (hr^-1),
+                    -1 outside the peptide window or at non-exchangeable positions.
+    tau           : [n_peptides] effective back-exchange times (hr).
+    assignments   : [n_peptides, 3] [idx, start_1based, end_1based].
+    time_points   : exposure times (same units as 1/r and 1/kback).
+    n_term_exclude: number of N-terminal residues to skip per peptide (default 1).
+
+    Returns
+    -------
+    dpred : [n_peptides, n_times] absolute uptake (Da).
+    """
+    cdef int n_peptides = assignments.shape[0]
+    cdef int n_times = time_points.shape[0]
+    cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = np.zeros((n_peptides, n_times))
+
+    cdef int i, j, k, start, end
+    cdef double d_ij, r, kb, t, bx_factor
+
+    for i in range(n_peptides):
+        start = assignments[i, 1]
+        end = assignments[i, 2]
+        for k in range(n_times):
+            t = time_points[k]
+            for j in range(start + n_term_exclude - 1, end):
+                r = residue_rates[j]
+                if r < 0:
+                    continue
+                kb = kback[i, j]
+                if kb < 0:
+                    continue
+                d_ij = 1.0 - exp(-r * t)
+                bx_factor = exp(-kb * tau[i])
+                dpred[i, k] += d_ij * bx_factor
+    return dpred
+
+
+def calculate_dpred_bx(cnp.ndarray[DTYPE_t, ndim=1] lnP,
+                       cnp.ndarray[DTYPE_t, ndim=1] tau,
+                       cnp.ndarray[DTYPE_t, ndim=1] time_points,
+                       cnp.ndarray[DTYPE_t, ndim=1] kint,
+                       cnp.ndarray[DTYPE_t, ndim=2] kback,
+                       cnp.ndarray[ITYPE_t, ndim=2] assignments,
+                       int n_term_exclude=1) -> cnp.ndarray:
+    """
+    Forward model with back-exchange correction (absolute uptake, Da).
+
+    Parameters
+    ----------
+    lnP            : natural log protection factors (length n_residues).
+    tau            : per-peptide effective back-exchange times (length n_peptides).
+    time_points    : array of exposure times.
+    kint           : intrinsic forward exchange rates (length n_residues).
+    kback          : [n_peptides, n_residues] back-exchange rates (hr^-1).
+    assignments    : peptide assignment matrix.
+    n_term_exclude : number of N-terminal residues to skip per peptide (default 1).
+
+    Returns
+    -------
+    dpred : [n_peptides, n_times] absolute uptake (Da).
+    """
+    cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
+    cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake_bx(
+        rates, kback, tau, assignments, time_points, n_term_exclude
+    )
+    return dpred
+
+
+def compute_max_uptake_bx(cnp.ndarray[DTYPE_t, ndim=2] kback,
+                          cnp.ndarray[DTYPE_t, ndim=1] tau,
+                          cnp.ndarray[ITYPE_t, ndim=2] assignments,
+                          int n_term_exclude=1) -> cnp.ndarray:
+    """
+    Predicted maximum uptake per peptide (Eq. 8) for a given tau vector:
+        D_max_j = sum_i exp(-kback[j,i] * tau_j)
+    Used by the MaxD pre-fit (Brent root finder).
+    """
+    cdef int n_peptides = assignments.shape[0]
+    cdef cnp.ndarray[DTYPE_t, ndim=1] out = np.zeros(n_peptides)
+    cdef int i, j, start, end
+    cdef double kb
+    for i in range(n_peptides):
+        start = assignments[i, 1]
+        end = assignments[i, 2]
+        for j in range(start + n_term_exclude - 1, end):
+            kb = kback[i, j]
+            if kb < 0:
+                continue
+            out[i] += exp(-kb * tau[i])
+    return out
