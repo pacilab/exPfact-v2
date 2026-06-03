@@ -1508,18 +1508,6 @@ class ExpfactTab(QWidget):
                         return
                 else:
                     maxd_path = ""
-                    resp = QMessageBox.question(
-                        self, "Last Timepoint as MaxD",
-                        "The last labeled timepoint of dexp will be used as an "
-                        "approximate MaxD substitute.\n\n"
-                        "This overestimates tau for highly-protected peptides whose "
-                        "forward exchange has not yet saturated.\n\n"
-                        "Continue?",
-                        QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.Cancel,
-                        QMessageBox.StandardButton.Yes,
-                    )
-                    if resp != QMessageBox.StandardButton.Yes:
-                        return
             else:  # No MaxD — joint fit
                 bx_mode = "joint"
                 maxd_path = ""
