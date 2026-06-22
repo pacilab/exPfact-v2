@@ -156,7 +156,69 @@ class AnalysisTab(QWidget):
         hb_lnp.addWidget(clear_lnp_btn)
         truth_layout.addRow("Ground Truth ln(P) File:", hb_lnp)
 
-        # Ground truth Dexp file
+        # --- D-uptake input: DynamX (default) or Dexp file ---
+        duptake_type_layout = QHBoxLayout()
+        self.duptake_dynamx_radio = QRadioButton("DynamX file")
+        self.duptake_dexp_radio = QRadioButton("Dexp file (.dexp)")
+        self.duptake_dynamx_radio.setChecked(True)
+        duptake_type_layout.addWidget(self.duptake_dynamx_radio)
+        duptake_type_layout.addWidget(self.duptake_dexp_radio)
+        duptake_type_layout.addStretch()
+        truth_layout.addRow("D-uptake source:", duptake_type_layout)
+
+        # DynamX widgets (shown by default)
+        self.dynamx_widget = QWidget()
+        dynamx_form = QFormLayout(self.dynamx_widget)
+        dynamx_form.setContentsMargins(0, 0, 0, 0)
+
+        self.dynamx_file_edit = QLineEdit()
+        hb_dynamx = QHBoxLayout()
+        hb_dynamx.addWidget(self.dynamx_file_edit)
+        hb_dynamx.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.dynamx_file_edit, "DynamX Cluster CSV (*.csv)")))
+        clear_dynamx_btn = QPushButton("Clear")
+        clear_dynamx_btn.setMaximumWidth(60)
+        clear_dynamx_btn.clicked.connect(self.dynamx_file_edit.clear)
+        hb_dynamx.addWidget(clear_dynamx_btn)
+        dynamx_form.addRow("DynamX CSV:", hb_dynamx)
+
+        self.dynamx_state_edit = QLineEdit()
+        hb_state = QHBoxLayout()
+        hb_state.addWidget(self.dynamx_state_edit)
+        detect_states_btn = QPushButton("Detect States")
+        detect_states_btn.clicked.connect(self._detect_dynamx_states)
+        hb_state.addWidget(detect_states_btn)
+        dynamx_form.addRow("State:", hb_state)
+
+        norm_row = QHBoxLayout()
+        self.dynamx_norm_combo = QComboBox()
+        self.dynamx_norm_combo.addItem("3 — Raw Da / no normalization (BX correction)", "3")
+        self.dynamx_norm_combo.addItem("1 — Theoretical MaxUptake × D2O%", "1")
+        self.dynamx_norm_combo.addItem("2 — Fully deuterated reference", "2")
+        self.dynamx_norm_combo.setCurrentIndex(0)
+        norm_row.addWidget(self.dynamx_norm_combo)
+        self.dynamx_d2o_label = QLabel("D2O%:")
+        self.dynamx_d2o_edit = QLineEdit("90.0")
+        self.dynamx_d2o_edit.setMaximumWidth(70)
+        self.dynamx_d2o_label.setEnabled(False)
+        self.dynamx_d2o_edit.setEnabled(False)
+        norm_row.addWidget(self.dynamx_d2o_label)
+        norm_row.addWidget(self.dynamx_d2o_edit)
+        norm_row.addStretch()
+        self.dynamx_norm_combo.currentIndexChanged.connect(self._on_dynamx_norm_changed)
+        dynamx_form.addRow("Norm method:", norm_row)
+
+        self.dynamx_time_unit_combo = QComboBox()
+        self.dynamx_time_unit_combo.addItems(["min", "sec", "hr"])
+        self.dynamx_time_unit_combo.setCurrentText("min")
+        dynamx_form.addRow("Time unit:", self.dynamx_time_unit_combo)
+
+        truth_layout.addRow(self.dynamx_widget)
+
+        # Dexp file widget (hidden by default)
+        self.dexp_widget = QWidget()
+        dexp_form = QFormLayout(self.dexp_widget)
+        dexp_form.setContentsMargins(0, 0, 0, 0)
         self.dexp_true_edit = QLineEdit()
         hb_dexp = QHBoxLayout()
         hb_dexp.addWidget(self.dexp_true_edit)
@@ -164,9 +226,13 @@ class AnalysisTab(QWidget):
             self.dexp_true_edit, "Ground Truth Dexp File (*.Dexp)")))
         clear_dexp_btn = QPushButton("Clear")
         clear_dexp_btn.setMaximumWidth(60)
-        clear_dexp_btn.clicked.connect(lambda: self.dexp_true_edit.clear())
+        clear_dexp_btn.clicked.connect(self.dexp_true_edit.clear)
         hb_dexp.addWidget(clear_dexp_btn)
-        truth_layout.addRow("Ground Truth Dexp File:", hb_dexp)
+        dexp_form.addRow("Dexp file:", hb_dexp)
+        self.dexp_widget.setVisible(False)
+        truth_layout.addRow(self.dexp_widget)
+
+        self.duptake_dynamx_radio.toggled.connect(self._on_duptake_source_changed)
 
         # Peptide assignments file (optional)
         self.assignments_edit = QLineEdit()
@@ -367,6 +433,38 @@ class AnalysisTab(QWidget):
 
         return group
 
+    def _on_duptake_source_changed(self, dynamx_checked):
+        self.dynamx_widget.setVisible(dynamx_checked)
+        self.dexp_widget.setVisible(not dynamx_checked)
+
+    def _on_dynamx_norm_changed(self, index):
+        norm = self.dynamx_norm_combo.itemData(index)
+        enabled = (norm == "1")
+        self.dynamx_d2o_label.setEnabled(enabled)
+        self.dynamx_d2o_edit.setEnabled(enabled)
+
+    def _detect_dynamx_states(self):
+        from PyQt6.QtWidgets import QInputDialog
+        csv_path = self.dynamx_file_edit.text().strip()
+        if not csv_path:
+            QMessageBox.warning(self, "No File", "Please select a DynamX CSV file first.")
+            return
+        try:
+            import sys as _sys, os as _os
+            _here = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', '..', 'python')
+            if _here not in _sys.path:
+                _sys.path.insert(0, _here)
+            from read import get_dynamix_states
+            states = get_dynamix_states(csv_path)
+            if not states:
+                QMessageBox.information(self, "No States", "No states found in the file.")
+                return
+            state, ok = QInputDialog.getItem(self, "Select State", "State:", states, 0, False)
+            if ok and state:
+                self.dynamx_state_edit.setText(state)
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Could not read DynamX file:\n{e}")
+
     def _add_result_folder(self):
         """Open a directory dialog to add a result folder with custom label."""
         from PyQt6.QtWidgets import QFileDialog, QInputDialog
@@ -484,15 +582,32 @@ class AnalysisTab(QWidget):
         """Gathers settings and tells the main window to run the comparison script."""
         # Validate inputs
         lnp_file = self.lnp_true_edit.text().strip()
-        dexp_file = self.dexp_true_edit.text().strip()
 
-        if not lnp_file and not dexp_file:
+        use_dynamx = self.duptake_dynamx_radio.isChecked()
+        dynamx_file = self.dynamx_file_edit.text().strip() if use_dynamx else ""
+        dexp_file = self.dexp_true_edit.text().strip() if not use_dynamx else ""
+
+        if not lnp_file and not dynamx_file and not dexp_file:
             QMessageBox.warning(
                 self,
                 "Input Required",
-                "Please provide at least one ground truth file (ln(P) or Dexp)."
+                "Please provide at least one ground truth file (ln(P), DynamX, or Dexp)."
             )
             return
+
+        if use_dynamx and dynamx_file and not self.dynamx_state_edit.text().strip():
+            QMessageBox.warning(self, "State Required",
+                                "Please enter or detect the state name for the DynamX file.")
+            return
+
+        norm = self.dynamx_norm_combo.itemData(self.dynamx_norm_combo.currentIndex())
+        if use_dynamx and dynamx_file and norm == "1":
+            d2o_text = self.dynamx_d2o_edit.text().strip()
+            try:
+                float(d2o_text)
+            except ValueError:
+                QMessageBox.warning(self, "Invalid D2O%", "Please enter a valid number for D2O%.")
+                return
 
         # Get result folders
         if not self.folder_data:
@@ -513,7 +628,14 @@ class AnalysisTab(QWidget):
         if lnp_file:
             args.extend(["--lnp_true", lnp_file])
 
-        if dexp_file:
+        if use_dynamx and dynamx_file:
+            args.extend(["--dynamx", dynamx_file,
+                         "--state", self.dynamx_state_edit.text().strip(),
+                         "--norm_method", norm,
+                         "--time_unit", self.dynamx_time_unit_combo.currentText()])
+            if norm == "1":
+                args.extend(["--d2o_perc", self.dynamx_d2o_edit.text().strip()])
+        elif dexp_file:
             args.extend(["--dexp", dexp_file])
 
         args.extend(["--folders"] + folders)

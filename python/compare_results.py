@@ -1719,7 +1719,8 @@ def plot_dexp_comparison(true_dexp: np.ndarray, true_times: np.ndarray,
                     # Create peptide title with range and sequence if available
                     if peptide_info and pep_idx < len(peptide_info):
                         pep_id, start, end, sequence = peptide_info[pep_idx]
-                        title = f'Peptide {pep_idx + 1} ({start}-{end}): {sequence}\n'
+                        seq_part = f': {sequence}' if sequence else ''
+                        title = f'Peptide {pep_idx + 1} ({start}-{end}){seq_part}\n'
                     else:
                         title = f'Peptide {pep_idx + 1}\n'
 
@@ -2082,7 +2083,15 @@ The script will:
     )
 
     parser.add_argument('--lnp_true', type=str, help='Ground truth ln(P) file (.pfact)')
-    parser.add_argument('--dexp', type=str, help='Ground truth Dexp file')
+    parser.add_argument('--dexp', type=str, help='Ground truth Dexp file (mutually exclusive with --dynamx)')
+    parser.add_argument('--dynamx', type=str, help='DynamX cluster CSV file (alternative to --dexp)')
+    parser.add_argument('--state', type=str, help='State name in DynamX file (required with --dynamx)')
+    parser.add_argument('--norm_method', choices=['1', '2', '3'], default='3',
+                       help='DynamX normalization: 1=theoretical MaxUptake×D2O%%, 2=fully deuterated ref, 3=raw Da/no norm (default: 3)')
+    parser.add_argument('--d2o_perc', type=float, default=None,
+                       help='D2O%% of labeling buffer (required for --norm_method 1)')
+    parser.add_argument('--time_unit', choices=['sec', 'min', 'hr'], default='min',
+                       help='Time unit in DynamX file (default: min)')
     parser.add_argument('--folders', nargs='+', required=True,
                        help='Folders containing ExPfact results (all.sp, average.pfact, diff.list, etc.)')
     parser.add_argument('--folder_labels', nargs='+',
@@ -2124,8 +2133,17 @@ The script will:
     args = parser.parse_args()
 
     # Validate inputs
-    if not args.lnp_true and not args.dexp:
-        logger.error("At least one of --lnp_true or --dexp is required")
+    if not args.lnp_true and not args.dexp and not args.dynamx:
+        logger.error("At least one of --lnp_true, --dexp, or --dynamx is required")
+        sys.exit(1)
+    if args.dexp and args.dynamx:
+        logger.error("--dexp and --dynamx are mutually exclusive")
+        sys.exit(1)
+    if args.dynamx and not args.state:
+        logger.error("--state is required when using --dynamx")
+        sys.exit(1)
+    if args.dynamx and args.norm_method == '1' and args.d2o_perc is None:
+        logger.error("--d2o_perc is required when using --norm_method 1")
         sys.exit(1)
 
     # Validate folder labels
@@ -2163,7 +2181,28 @@ The script will:
 
     true_dexp = None
     true_times = None
-    if args.dexp:
+    _dynamx_assignments = None  # assignments from DynamX, used as fallback when --assignments not given
+
+    if args.dynamx:
+        import os as _os
+        import sys as _sys
+        _here = _os.path.dirname(_os.path.abspath(__file__))
+        if _here not in _sys.path:
+            _sys.path.insert(0, _here)
+        from read import read_dynamix
+        dynamx_path = Path(args.dynamx)
+        if not dynamx_path.exists():
+            logger.error(f"DynamX file not found: {dynamx_path}")
+            sys.exit(1)
+        true_dexp, true_times, _ass_arr = read_dynamix(
+            dynamx_path, args.state, args.norm_method, args.d2o_perc, args.time_unit, "hr"
+        )
+        _dynamx_assignments = [(int(r[0]), int(r[1]), int(r[2]), "") for r in _ass_arr]
+        logger.info(
+            f"Loaded DynamX Dexp: {true_dexp.shape[0]} peptides, {true_dexp.shape[1]} timepoints "
+            f"(state={args.state}, norm={args.norm_method})"
+        )
+    elif args.dexp:
         dexp_path = Path(args.dexp)
         if not dexp_path.exists():
             logger.error(f"Ground truth Dexp file not found: {dexp_path}")
@@ -2171,7 +2210,7 @@ The script will:
         true_dexp, true_times = read_dexp_dpred(dexp_path)
         logger.info(f"Loaded ground truth Dexp: {true_dexp.shape[0]} peptides, {true_dexp.shape[1]} timepoints")
 
-    # Read peptide assignments if provided
+    # Read peptide assignments if provided; fall back to DynamX-derived assignments
     peptide_info = None
     if args.assignments:
         ass_path = Path(args.assignments)
@@ -2180,6 +2219,9 @@ The script will:
         else:
             peptide_info = read_assignments(ass_path)
             logger.info(f"Loaded peptide assignments: {len(peptide_info)} peptides")
+    elif _dynamx_assignments:
+        peptide_info = _dynamx_assignments
+        logger.info(f"Using peptide assignments from DynamX: {len(peptide_info)} peptides")
 
     # Create folder path to label mapping (use full path as key for uniqueness)
     folder_labels = {}
