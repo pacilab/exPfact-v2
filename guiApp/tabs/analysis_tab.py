@@ -14,7 +14,8 @@ from matplotlib.ticker import MaxNLocator
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
     QPushButton, QComboBox, QGroupBox, QListWidget, QLabel, QMessageBox, QCheckBox,
-    QTabWidget, QRadioButton, QStackedWidget, QGridLayout, QTextEdit, QDialog
+    QTabWidget, QRadioButton, QStackedWidget, QGridLayout, QTextEdit, QDialog,
+    QScrollArea
 )
 from PyQt6.QtCore import Qt, QSize
 
@@ -86,6 +87,19 @@ class AnalysisTab(QWidget):
         self._setup_ui()
         self.main_window.processFinishedWithJson.connect(self._handle_json_output)
 
+    @staticmethod
+    def _make_scrollable(content: QWidget) -> QWidget:
+        """Wrap *content* in a QScrollArea and return the outer container."""
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(scroll)
+        return container
+
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
         main_layout = QVBoxLayout(self)
@@ -120,8 +134,9 @@ class AnalysisTab(QWidget):
         pfact_tab_widget = QTabWidget(tab)
 
         # Add sub-tabs
-        pfact_tab_widget.addTab(self._create_folder_comparison_tab(), "Result Folders")
-        pfact_tab_widget.addTab(self._create_file_comparison_tab(), "Result Files")
+        pfact_tab_widget.addTab(self._make_scrollable(self._create_folder_comparison_tab()), "Result Folders")
+        pfact_tab_widget.addTab(self._make_scrollable(self._create_file_comparison_tab()), "Result Files")
+        pfact_tab_widget.addTab(self._make_scrollable(self._create_kinetic_curves_tab()), "Kinetic Curves")
 
         layout.addWidget(pfact_tab_widget)
 
@@ -295,6 +310,11 @@ class AnalysisTab(QWidget):
         self.plot_together_checkbox = QCheckBox("Plot all folders together for direct comparison")
         self.plot_together_checkbox.setToolTip("Overlay multiple datasets on the same plots (requires 2+ folders)")
         options_layout.addRow("Multi-folder:", self.plot_together_checkbox)
+
+        # Drop last timepoint checkbox
+        self.drop_last_tp_checkbox = QCheckBox("Remove last timepoint from ground truth before comparison")
+        self.drop_last_tp_checkbox.setToolTip("Excludes the last labeled timepoint from Dexp plots and metrics (--drop_last_tp)")
+        options_layout.addRow("Ground truth:", self.drop_last_tp_checkbox)
 
         # Compare mode
         self.compare_mode_combo = QComboBox()
@@ -702,6 +722,10 @@ class AnalysisTab(QWidget):
         if self.plot_together_checkbox.isChecked():
             args.append("--plot_together")
 
+        # Drop last timepoint
+        if self.drop_last_tp_checkbox.isChecked():
+            args.append("--drop_last_tp")
+
         # Add exclude_lnp_threshold if checkbox is checked
         if self.exclude_threshold_checkbox.isChecked():
             try:
@@ -968,6 +992,507 @@ class AnalysisTab(QWidget):
 
         # Run the script
         self.main_window._run_script("compare_pfact_files.py", args)
+
+    # ===================================================================
+    # KINETIC CURVES TAB
+    # ===================================================================
+
+    def _create_kinetic_curves_tab(self):
+        """Creates the Kinetic Curves sub-tab."""
+        tab = QWidget()
+        layout = QVBoxLayout(tab)
+
+        info_label = QLabel(
+            "Plot the predicted D-uptake kinetic curves for all peptides by evaluating\n"
+            "the forward model over a dense log-spaced time grid.\n"
+            "Unlike the comparison plots, no experimental data is required — only the optimised ln(P) values."
+        )
+        info_label.setStyleSheet("font-style: italic; padding: 5px;")
+        layout.addWidget(info_label)
+
+        # ── Input files ──────────────────────────────────────────────────────
+        inputs_group = QGroupBox("Input Files (required)")
+        inputs_layout = QFormLayout(inputs_group)
+
+        self.kc_seq_edit = QLineEdit()
+        hb_seq = QHBoxLayout()
+        hb_seq.addWidget(self.kc_seq_edit)
+        hb_seq.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.kc_seq_edit, "Sequence File (*.seq)")))
+        inputs_layout.addRow("Sequence File (.seq):", hb_seq)
+
+        self.kc_ass_edit = QLineEdit()
+        hb_ass = QHBoxLayout()
+        hb_ass.addWidget(self.kc_ass_edit)
+        hb_ass.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.kc_ass_edit, "Assignments File (*.ass)")))
+        inputs_layout.addRow("Assignments File (.ass):", hb_ass)
+
+        layout.addWidget(inputs_group)
+
+        # ── kint parameters ───────────────────────────────────────────────────
+        kint_group = QGroupBox("Kint Parameters (must match the exPfact run)")
+        kint_layout = QFormLayout(kint_group)
+
+        self.kc_temperature_edit = QLineEdit("293.15")
+        self.kc_temperature_edit.setMaximumWidth(90)
+        kint_layout.addRow("Temperature (K):", self.kc_temperature_edit)
+
+        self.kc_ph_edit = QLineEdit("7.0")
+        self.kc_ph_edit.setMaximumWidth(90)
+        kint_layout.addRow("pH:", self.kc_ph_edit)
+
+        self.kc_kint_ref_combo = QComboBox()
+        self.kc_kint_ref_combo.addItems(["PDLA", "3Ala"])
+        kint_layout.addRow("Reference model:", self.kc_kint_ref_combo)
+
+        self.kc_res1_edit = QLineEdit("1")
+        self.kc_res1_edit.setMaximumWidth(70)
+        kint_layout.addRow("First residue number:", self.kc_res1_edit)
+
+        layout.addWidget(kint_group)
+
+        # ── Result folders ────────────────────────────────────────────────────
+        pfact_group = QGroupBox("ExPfact Result Folders")
+        pfact_layout = QVBoxLayout(pfact_group)
+
+        pfact_info = QLabel(
+            "Add ExPfact result folders. The script auto-detects average.pfact / best run\n"
+            "and .tau from each folder — no need to specify files individually."
+        )
+        pfact_info.setStyleSheet("font-style: italic; font-size: 9pt;")
+        pfact_layout.addWidget(pfact_info)
+
+        self.kc_folders_list = QListWidget()
+        self.kc_folders_list.setMinimumHeight(100)
+        self.kc_folder_data = []  # list of (folder_path, label) tuples
+        pfact_layout.addWidget(self.kc_folders_list)
+
+        pfact_btns = QHBoxLayout()
+        add_folder_btn = QPushButton("Add Folder...")
+        add_folder_btn.clicked.connect(self._kc_add_folder)
+        edit_folder_btn = QPushButton("Edit Label")
+        edit_folder_btn.clicked.connect(self._kc_edit_folder_label)
+        remove_folder_btn = QPushButton("Remove Selected")
+        remove_folder_btn.clicked.connect(self._kc_remove_folder)
+        clear_folders_btn = QPushButton("Clear All")
+        clear_folders_btn.clicked.connect(self._kc_clear_folders)
+        pfact_btns.addWidget(add_folder_btn)
+        pfact_btns.addWidget(edit_folder_btn)
+        pfact_btns.addWidget(remove_folder_btn)
+        pfact_btns.addWidget(clear_folders_btn)
+        pfact_btns.addStretch()
+        pfact_layout.addLayout(pfact_btns)
+
+        compare_mode_row = QHBoxLayout()
+        self.kc_compare_mode_combo = QComboBox()
+        self.kc_compare_mode_combo.addItems(["average", "best", "both"])
+        self.kc_compare_mode_combo.setToolTip(
+            "average: use average.pfact from each folder\n"
+            "best: use the best run (row 0 of all.sp)\n"
+            "both: overlay best and average curves from each folder"
+        )
+        compare_mode_row.addWidget(self.kc_compare_mode_combo)
+        compare_mode_row.addStretch()
+        compare_mode_form = QFormLayout()
+        compare_mode_form.addRow("Use from each folder:", compare_mode_row)
+        pfact_layout.addLayout(compare_mode_form)
+
+        layout.addWidget(pfact_group)
+
+        # ── Time grid ─────────────────────────────────────────────────────────
+        time_group = QGroupBox("Time Grid")
+        time_layout = QFormLayout(time_group)
+
+        time_row = QHBoxLayout()
+        self.kc_t_min_edit = QLineEdit("0.001")
+        self.kc_t_min_edit.setMaximumWidth(90)
+        time_row.addWidget(QLabel("Min:"))
+        time_row.addWidget(self.kc_t_min_edit)
+        time_row.addWidget(QLabel("Max:"))
+        self.kc_t_max_edit = QLineEdit("10000")
+        self.kc_t_max_edit.setMaximumWidth(90)
+        time_row.addWidget(self.kc_t_max_edit)
+        time_row.addWidget(QLabel("Units:"))
+        self.kc_t_units_combo = QComboBox()
+        self.kc_t_units_combo.addItems(["hr", "min", "sec"])
+        self.kc_t_units_combo.setCurrentText("hr")
+        time_row.addWidget(self.kc_t_units_combo)
+        time_row.addStretch()
+        time_layout.addRow("Time range:", time_row)
+
+        self.kc_n_points_edit = QLineEdit("500")
+        self.kc_n_points_edit.setMaximumWidth(80)
+        time_layout.addRow("Grid points:", self.kc_n_points_edit)
+
+        layout.addWidget(time_group)
+
+        # ── Experimental overlay ──────────────────────────────────────────────
+        overlay_group = QGroupBox("Experimental Overlay (optional)")
+        overlay_layout = QFormLayout(overlay_group)
+
+        overlay_type_row = QHBoxLayout()
+        self.kc_overlay_none_radio   = QRadioButton("None")
+        self.kc_overlay_dexp_radio   = QRadioButton("Dexp file (.dexp)")
+        self.kc_overlay_dynamx_radio = QRadioButton("DynamX CSV")
+        self.kc_overlay_none_radio.setChecked(True)
+        overlay_type_row.addWidget(self.kc_overlay_none_radio)
+        overlay_type_row.addWidget(self.kc_overlay_dexp_radio)
+        overlay_type_row.addWidget(self.kc_overlay_dynamx_radio)
+        overlay_type_row.addStretch()
+        overlay_layout.addRow("Overlay source:", overlay_type_row)
+
+        # Dexp widget
+        self.kc_dexp_widget = QWidget()
+        kc_dexp_form = QFormLayout(self.kc_dexp_widget)
+        kc_dexp_form.setContentsMargins(0, 0, 0, 0)
+        self.kc_dexp_edit = QLineEdit()
+        hb_dexp = QHBoxLayout()
+        hb_dexp.addWidget(self.kc_dexp_edit)
+        hb_dexp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.kc_dexp_edit, "Dexp File (*.dexp *.Dexp)")))
+        kc_dexp_form.addRow("Dexp file:", hb_dexp)
+        self.kc_dexp_widget.setVisible(False)
+        overlay_layout.addRow(self.kc_dexp_widget)
+
+        # DynamX widget
+        self.kc_dynamx_widget = QWidget()
+        kc_dynamx_form = QFormLayout(self.kc_dynamx_widget)
+        kc_dynamx_form.setContentsMargins(0, 0, 0, 0)
+
+        self.kc_dynamx_file_edit = QLineEdit()
+        hb_dynamx = QHBoxLayout()
+        hb_dynamx.addWidget(self.kc_dynamx_file_edit)
+        hb_dynamx.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(
+            self.kc_dynamx_file_edit, "DynamX Cluster CSV (*.csv)")))
+        kc_dynamx_form.addRow("DynamX CSV:", hb_dynamx)
+
+        self.kc_dynamx_state_edit = QLineEdit()
+        hb_state = QHBoxLayout()
+        hb_state.addWidget(self.kc_dynamx_state_edit)
+        detect_btn = QPushButton("Detect States")
+        detect_btn.clicked.connect(self._kc_detect_dynamx_states)
+        hb_state.addWidget(detect_btn)
+        kc_dynamx_form.addRow("State:", hb_state)
+
+        self.kc_dynamx_norm_combo = QComboBox()
+        self.kc_dynamx_norm_combo.addItem("3 — Raw Da / no normalization", "3")
+        self.kc_dynamx_norm_combo.addItem("1 — Theoretical MaxUptake × D2O%", "1")
+        self.kc_dynamx_norm_combo.addItem("2 — Fully deuterated reference", "2")
+        kc_dynamx_form.addRow("Norm method:", self.kc_dynamx_norm_combo)
+
+        self.kc_dynamx_time_unit_combo = QComboBox()
+        self.kc_dynamx_time_unit_combo.addItems(["min", "sec", "hr"])
+        kc_dynamx_form.addRow("Time unit in CSV:", self.kc_dynamx_time_unit_combo)
+
+        self.kc_dynamx_widget.setVisible(False)
+        overlay_layout.addRow(self.kc_dynamx_widget)
+
+        self.kc_overlay_none_radio.toggled.connect(self._kc_on_overlay_changed)
+        self.kc_overlay_dexp_radio.toggled.connect(self._kc_on_overlay_changed)
+        self.kc_overlay_dynamx_radio.toggled.connect(self._kc_on_overlay_changed)
+
+        layout.addWidget(overlay_group)
+
+        # ── Output options ────────────────────────────────────────────────────
+        output_group = QGroupBox("Output Options")
+        output_layout = QFormLayout(output_group)
+
+        hb_outdir = QHBoxLayout()
+        self.kc_output_dir_edit = QLineEdit()
+        self.kc_output_dir_edit.setPlaceholderText("Default: current working directory")
+        hb_outdir.addWidget(self.kc_output_dir_edit)
+        outdir_browse = QPushButton("Browse")
+        outdir_browse.clicked.connect(self._kc_browse_output_dir)
+        hb_outdir.addWidget(outdir_browse)
+        output_layout.addRow("Output directory:", hb_outdir)
+
+        self.kc_output_prefix_edit = QLineEdit("kinetic_curves")
+        output_layout.addRow("Output prefix:", self.kc_output_prefix_edit)
+
+        n_term_row = QHBoxLayout()
+        self.kc_n_term_edit = QLineEdit("1")
+        self.kc_n_term_edit.setMaximumWidth(60)
+        n_term_row.addWidget(self.kc_n_term_edit)
+        n_term_row.addStretch()
+        output_layout.addRow("N-terminal residues to exclude:", n_term_row)
+
+        layout.addWidget(output_group)
+
+        # ── Back-exchange correction ───────────────────────────────────────────
+        bx_group = QGroupBox("Back-Exchange Correction (optional)")
+        bx_group.setToolTip(
+            "Quench conditions used to compute back-exchange rates when a folder\n"
+            "contains a .tau file. Tau is auto-detected per folder;\n"
+            "leave quench values at defaults (pH 2.5, 273.15 K) if unsure."
+        )
+        bx_layout = QFormLayout(bx_group)
+
+        quench_row = QHBoxLayout()
+        self.kc_quench_ph_edit = QLineEdit("2.5")
+        self.kc_quench_ph_edit.setMaximumWidth(70)
+        self.kc_quench_ph_label = QLabel("pH:")
+        quench_row.addWidget(self.kc_quench_ph_label)
+        quench_row.addWidget(self.kc_quench_ph_edit)
+        quench_row.addSpacing(16)
+        self.kc_quench_temp_edit = QLineEdit("273.15")
+        self.kc_quench_temp_edit.setMaximumWidth(80)
+        self.kc_quench_temp_label = QLabel("Temp (K):")
+        quench_row.addWidget(self.kc_quench_temp_label)
+        quench_row.addWidget(self.kc_quench_temp_edit)
+        quench_row.addStretch()
+        bx_layout.addRow("Quench conditions:", quench_row)
+
+        layout.addWidget(bx_group)
+
+        # ── Plot together ─────────────────────────────────────────────────────
+        self.kc_plot_together_checkbox = QCheckBox(
+            "Plot all folders together for direct comparison (requires 2+ entries)"
+        )
+        self.kc_plot_together_checkbox.setToolTip(
+            "Overlay all curves on the same subplots instead of producing one PDF per entry."
+        )
+        layout.addWidget(self.kc_plot_together_checkbox)
+
+        self.kc_raw_checkbox = QCheckBox(
+            "Plot absolute D-uptake (Da) instead of fractional 0–1"
+        )
+        self.kc_raw_checkbox.setToolTip(
+            "When checked, the y-axis shows raw deuterium uptake in Daltons.\n"
+            "Automatically used when a folder contains a .tau file (bx mode always outputs Da)."
+        )
+        layout.addWidget(self.kc_raw_checkbox)
+
+        self.kc_show_maxd_checkbox = QCheckBox(
+            "Show MaxD line (dashed horizontal line at maximum deuterium uptake per peptide)"
+        )
+        self.kc_show_maxd_checkbox.setToolTip(
+            "Draws a dashed horizontal line at the MaxD value for each peptide.\n"
+            "For BX folders: read from bx_pct.csv (empirical). "
+            "Without bx_pct.csv but with .tau: computed as Σ exp(-kback·τ). "
+            "For non-BX: shows N_exchangeable residues."
+        )
+        layout.addWidget(self.kc_show_maxd_checkbox)
+
+        # ── Run button ────────────────────────────────────────────────────────
+        run_btn_layout = QHBoxLayout()
+        run_btn_layout.addStretch()
+        run_btn = QPushButton("Plot Kinetic Curves")
+        run_btn.setObjectName("run_button_kinetic_curves")
+        run_btn.setMinimumWidth(200)
+        run_btn.clicked.connect(self._run_kinetic_curves)
+        run_btn_layout.addWidget(run_btn)
+        run_btn_layout.addStretch()
+        layout.addLayout(run_btn_layout)
+
+        layout.addStretch()
+        return tab
+
+    # ── Kinetic Curves helpers ────────────────────────────────────────────────
+
+    def _kc_on_overlay_changed(self):
+        self.kc_dexp_widget.setVisible(self.kc_overlay_dexp_radio.isChecked())
+        self.kc_dynamx_widget.setVisible(self.kc_overlay_dynamx_radio.isChecked())
+
+    def _kc_browse_output_dir(self):
+        from PyQt6.QtWidgets import QFileDialog
+        folder = QFileDialog.getExistingDirectory(
+            self, "Select Output Directory", settings.results_dir,
+            QFileDialog.Option.ShowDirsOnly
+        )
+        if folder:
+            self.kc_output_dir_edit.setText(folder)
+
+    def _kc_build_output_path(self) -> str:
+        from pathlib import Path
+        prefix = self.kc_output_prefix_edit.text().strip() or "kinetic_curves"
+        out_dir = self.kc_output_dir_edit.text().strip()
+        if out_dir:
+            return str(Path(out_dir) / prefix)
+        return prefix
+
+    def _kc_detect_dynamx_states(self):
+        from PyQt6.QtWidgets import QInputDialog
+        csv_path = self.kc_dynamx_file_edit.text().strip()
+        if not csv_path:
+            QMessageBox.warning(self, "No File", "Please select a DynamX CSV file first.")
+            return
+        try:
+            import sys as _sys, os as _os
+            _here = _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), '..', '..', 'python')
+            if _here not in _sys.path:
+                _sys.path.insert(0, _here)
+            from read import get_dynamix_states
+            states = get_dynamix_states(csv_path)
+            if not states:
+                QMessageBox.information(self, "No States", "No states found in the file.")
+                return
+            state, ok = QInputDialog.getItem(self, "Select State", "State:", states, 0, False)
+            if ok and state:
+                self.kc_dynamx_state_edit.setText(state)
+        except Exception as e:
+            QMessageBox.critical(self, "Error", f"Could not read DynamX file:\n{e}")
+
+    def _kc_add_folder(self):
+        from PyQt6.QtWidgets import QFileDialog, QInputDialog
+        from pathlib import Path
+        folder = QFileDialog.getExistingDirectory(
+            self, "Select ExPfact Result Folder", settings.results_dir,
+            QFileDialog.Option.ShowDirsOnly
+        )
+        if not folder:
+            return
+        if any(p == folder for p, _ in self.kc_folder_data):
+            QMessageBox.information(self, "Already Added", "This folder is already in the list.")
+            return
+        label, ok = QInputDialog.getText(
+            self, "Set Label",
+            "Enter a label for this folder (used in plot titles):",
+            text=Path(folder).name
+        )
+        if ok and label:
+            self.kc_folder_data.append((folder, label))
+            self.kc_folders_list.addItem(f"{label}  ({folder})")
+
+    def _kc_edit_folder_label(self):
+        from PyQt6.QtWidgets import QInputDialog
+        row = self.kc_folders_list.currentRow()
+        if row < 0:
+            QMessageBox.warning(self, "No Selection", "Please select a folder to edit.")
+            return
+        path, old_label = self.kc_folder_data[row]
+        new_label, ok = QInputDialog.getText(
+            self, "Edit Label", f"New label for:\n{path}", text=old_label
+        )
+        if ok and new_label:
+            self.kc_folder_data[row] = (path, new_label)
+            self.kc_folders_list.item(row).setText(f"{new_label}  ({path})")
+
+    def _kc_remove_folder(self):
+        for item in self.kc_folders_list.selectedItems():
+            row = self.kc_folders_list.row(item)
+            self.kc_folder_data.pop(row)
+            self.kc_folders_list.takeItem(row)
+
+    def _kc_clear_folders(self):
+        self.kc_folders_list.clear()
+        self.kc_folder_data.clear()
+
+    def _run_kinetic_curves(self):
+        """Validate inputs and launch plot_kinetic_curves.py."""
+        seq_file = self.kc_seq_edit.text().strip()
+        ass_file = self.kc_ass_edit.text().strip()
+
+        if not seq_file or not ass_file:
+            QMessageBox.warning(self, "Input Required",
+                                "Please provide both a sequence file and an assignments file.")
+            return
+
+        try:
+            temperature = float(self.kc_temperature_edit.text())
+            ph          = float(self.kc_ph_edit.text())
+            res1        = int(self.kc_res1_edit.text())
+        except ValueError:
+            QMessageBox.warning(self, "Invalid Parameters",
+                                "Temperature, pH, and first residue number must be valid numbers.")
+            return
+
+        if not self.kc_folder_data:
+            QMessageBox.warning(self, "Input Required",
+                                "Please add at least one ExPfact result folder.")
+            return
+
+        # Validate time grid
+        try:
+            t_min = float(self.kc_t_min_edit.text())
+            t_max = float(self.kc_t_max_edit.text())
+            if t_min <= 0 or t_max <= t_min:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid Time Range",
+                                "t_min must be > 0 and t_max must be > t_min.")
+            return
+
+        try:
+            n_points = int(self.kc_n_points_edit.text())
+            if n_points < 10:
+                raise ValueError
+        except ValueError:
+            QMessageBox.warning(self, "Invalid Grid Points",
+                                "Grid points must be an integer >= 10.")
+            return
+
+        try:
+            n_term = int(self.kc_n_term_edit.text())
+        except ValueError:
+            QMessageBox.warning(self, "Invalid Value",
+                                "N-terminal exclude must be an integer.")
+            return
+
+        try:
+            quench_ph   = float(self.kc_quench_ph_edit.text())
+            quench_temp = float(self.kc_quench_temp_edit.text())
+        except ValueError:
+            QMessageBox.warning(self, "Invalid Value",
+                                "Quench pH and temperature must be numbers.")
+            return
+
+        folder_paths  = [p for p, _ in self.kc_folder_data]
+        folder_labels = [l for _, l in self.kc_folder_data]
+
+        args = [
+            "--folders"]         + folder_paths + [
+            "--folder_labels"]   + folder_labels + [
+            "--compare_mode",      self.kc_compare_mode_combo.currentText(),
+            "--seq",               seq_file,
+            "--assignments",       ass_file,
+            "--temperature",       str(temperature),
+            "--pH",                str(ph),
+            "--kint_reference",    self.kc_kint_ref_combo.currentText(),
+            "--res1",              str(res1),
+            "--t_min",             str(t_min),
+            "--t_max",             str(t_max),
+            "--t_units",           self.kc_t_units_combo.currentText(),
+            "--n_points",          str(n_points),
+            "--n_term_exclude",    str(n_term),
+            "--output",            self._kc_build_output_path(),
+            "--quench_ph",         str(quench_ph),
+            "--quench_temp",       str(quench_temp),
+        ]
+
+        if self.kc_plot_together_checkbox.isChecked():
+            args.append("--plot_together")
+
+        if self.kc_raw_checkbox.isChecked():
+            args.append("--raw")
+
+        if self.kc_show_maxd_checkbox.isChecked():
+            args.append("--show_maxd")
+
+        if self.kc_overlay_dexp_radio.isChecked():
+            dexp_path = self.kc_dexp_edit.text().strip()
+            if not dexp_path:
+                QMessageBox.warning(self, "Input Required",
+                                    "Please select a Dexp file for the overlay.")
+                return
+            args += ["--dexp", dexp_path]
+
+        elif self.kc_overlay_dynamx_radio.isChecked():
+            dynamx_path = self.kc_dynamx_file_edit.text().strip()
+            state       = self.kc_dynamx_state_edit.text().strip()
+            if not dynamx_path or not state:
+                QMessageBox.warning(self, "Input Required",
+                                    "Please select a DynamX CSV file and enter a state name.")
+                return
+            norm = self.kc_dynamx_norm_combo.itemData(self.kc_dynamx_norm_combo.currentIndex())
+            args += [
+                "--dynamx",          dynamx_path,
+                "--state",           state,
+                "--norm_method",     norm,
+                "--dynamx_time_unit", self.kc_dynamx_time_unit_combo.currentText(),
+            ]
+
+        self.main_window._run_script("plot_kinetic_curves.py", args)
 
     # ===================================================================
     # DIGESTION ANALYSIS TAB
