@@ -991,6 +991,11 @@ class ExpfactTab(QWidget):
         self.bx_tau_upper_spin.setSuffix(" min")
         form.addRow("τ upper bound (--tau-upper):", self.bx_tau_upper_spin)
 
+        # --- Joint-mode option: drop last timepoint ---
+        self.bx_joint_drop_last_cb = QCheckBox("Drop last timepoint from fit (--bx-joint-drop-last)")
+        self.bx_joint_drop_last_cb.setVisible(False)
+        form.addRow(self.bx_joint_drop_last_cb)
+
         # --- Status label ---
         self.bx_status_label = QLabel()
         self.bx_status_label.setWordWrap(True)
@@ -1000,6 +1005,7 @@ class ExpfactTab(QWidget):
         # --- Wire up signals ---
         self.bx_enable_cb.toggled.connect(self._on_bx_enable_toggled)
         self.bx_mode_combo.currentIndexChanged.connect(self._on_bx_mode_changed)
+        self.bx_joint_drop_last_cb.toggled.connect(self._update_bx_status_label)
         self._on_bx_enable_toggled(False)
 
         return group
@@ -1013,6 +1019,7 @@ class ExpfactTab(QWidget):
             self.bx_quench_temp_spin,
             self.bx_tau_lower_spin,
             self.bx_tau_upper_spin,
+            self.bx_joint_drop_last_cb,
         ):
             w.setEnabled(on)
 
@@ -1033,8 +1040,9 @@ class ExpfactTab(QWidget):
         self._on_bx_mode_changed(self.bx_mode_combo.currentIndex())
 
     def _on_bx_mode_changed(self, idx: int) -> None:
-        """Show/hide MaxD source section based on selected strategy."""
+        """Show/hide MaxD source section and joint-mode options based on selected strategy."""
         self._bx_maxd_source_widget.setVisible(idx == 0)
+        self.bx_joint_drop_last_cb.setVisible(idx == 1)
         self._update_bx_status_label()
 
     def _update_bx_status_label(self) -> None:
@@ -1047,9 +1055,11 @@ class ExpfactTab(QWidget):
             return
         idx = self.bx_mode_combo.currentIndex()
         if idx == 1:
+            drop = self.bx_joint_drop_last_cb.isChecked()
             self.bx_status_label.setText(
                 "Fits per-peptide tau simultaneously with lnP. "
                 "No MaxD needed; outputs include .tau and .bx_pct."
+                + (" Last timepoint excluded from fit." if drop else "")
             )
         elif self.bx_maxd_file_radio.isChecked():
             self.bx_status_label.setText(
@@ -1308,10 +1318,29 @@ class ExpfactTab(QWidget):
 
     def _populate_from_config(self, config):
         """Populate all form widgets from a config dict returned by read_fitting_settings()."""
-        # --- Input files ---
-        if config.get("dexp_file"):
+        # --- Input files (DynamX vs legacy .dexp+.ass) ---
+        if config.get("dynamix_file"):
+            self.dynamix_mode_radio.setChecked(True)
+            self.dynamix_csv_edit.setText(config["dynamix_file"])
+            self._load_dynamix_states(config["dynamix_file"])
+            if config.get("dynamix_state"):
+                idx = self.dynamix_state_combo.findText(config["dynamix_state"])
+                if idx >= 0:
+                    self.dynamix_state_combo.setCurrentIndex(idx)
+            norm_method = config.get("dynamix_norm_method")
+            if norm_method in ("1", "2", "3"):
+                self.dynamix_norm_combo.setCurrentIndex(int(norm_method) - 1)
+            if config.get("dynamix_d2o_perc") is not None:
+                self.dynamix_d2o_spin.setValue(config["dynamix_d2o_perc"])
+            if config.get("dynamix_input_time_unit"):
+                idx = self.dynamix_time_unit_combo.findText(config["dynamix_input_time_unit"])
+                if idx >= 0:
+                    self.dynamix_time_unit_combo.setCurrentIndex(idx)
+        elif config.get("dexp_file"):
+            self.legacy_mode_radio.setChecked(True)
             self.expfact_dexp_edit.setText(config["dexp_file"])
             self._on_dexp_path_changed()
+
         if config.get("assignments"):
             self.expfact_ass_edit.setText(config["assignments"])
         if config.get("sequence_file"):
@@ -1374,6 +1403,28 @@ class ExpfactTab(QWidget):
             self.scipy_method_combo.setCurrentText(config["method"])
         if config.get("tolerance") is not None:
             self.expfact_tol_spin.setValue(config["tolerance"])
+
+        # --- Back-exchange correction ---
+        self.bx_enable_cb.setChecked(bool(config.get("bx_correct")))
+        if config.get("bx_correct"):
+            bx_mode = config.get("bx_mode")
+            self.bx_mode_combo.setCurrentIndex(1 if bx_mode == "joint" else 0)
+            maxd_file = config.get("maxd_file")
+            if maxd_file:
+                self.bx_maxd_file_radio.setChecked(True)
+                self.bx_maxd_edit.setText(maxd_file)
+            else:
+                self.bx_maxd_last_tp_radio.setChecked(True)
+            if config.get("quench_pH") is not None:
+                self.bx_quench_ph_spin.setValue(config["quench_pH"])
+            if config.get("quench_temp") is not None:
+                self.bx_quench_temp_spin.setValue(config["quench_temp"])
+            if config.get("tau_lower") is not None:
+                self.bx_tau_lower_spin.setValue(config["tau_lower"] * 60.0)
+            if config.get("tau_upper") is not None:
+                self.bx_tau_upper_spin.setValue(config["tau_upper"] * 60.0)
+            if bx_mode == "joint":
+                self.bx_joint_drop_last_cb.setChecked(bool(config.get("bx_joint_drop_last")))
 
     def _on_reg_ann_toggled(self, checked: bool):
         """Enable/disable annealing buttons and fade out controlled widgets."""
@@ -1494,6 +1545,7 @@ class ExpfactTab(QWidget):
         if self.bx_enable_cb.isChecked():
             mode_idx = self.bx_mode_combo.currentIndex()  # 0=Based on MaxD, 1=No MaxD
 
+            joint_drop_last = False
             if mode_idx == 0:  # Based on MaxD
                 bx_mode = "maxd"
                 if self.bx_maxd_file_radio.isChecked():
@@ -1511,6 +1563,7 @@ class ExpfactTab(QWidget):
             else:  # No MaxD — joint fit
                 bx_mode = "joint"
                 maxd_path = ""
+                joint_drop_last = self.bx_joint_drop_last_cb.isChecked()
 
             # norm_method is already forced to 3 by the GUI, but ensure it in args too.
             if use_dynamix and "--norm_method" in args:
@@ -1530,5 +1583,7 @@ class ExpfactTab(QWidget):
             ])
             if maxd_path:
                 args.extend(["--maxd", maxd_path])
+            if joint_drop_last:
+                args.append("--bx-joint-drop-last")
 
         self.main_window._run_script("exPfact.py", args)
