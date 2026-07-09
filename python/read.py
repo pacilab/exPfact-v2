@@ -581,6 +581,15 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
     pfact_file = _none(inp.get("Initial pfact"))
     weights_file = _none(inp.get("Weights"))
 
+    # --- DYNAMIX INPUT ---
+    dyn = raw.get("DYNAMIX INPUT", {})
+    dynamix_file = _none(dyn.get("DynamX CSV"))
+    dynamix_state = _none(dyn.get("State"))
+    norm_raw = dyn.get("Normalization method")
+    dynamix_norm_method = norm_raw.split()[0] if norm_raw else None
+    dynamix_d2o_perc = _float_or_none(dyn.get("D2O%", "None"))
+    dynamix_input_time_unit = dyn.get("Input time unit", "min")
+
     # --- GENERAL SETTINGS ---
     gen = raw.get("GENERAL SETTINGS", {})
 
@@ -666,6 +675,21 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
     lower_bound = _float_or_none(bounds.get("Lower bound (ln P)", "None"))
     upper_bound = _float_or_none(bounds.get("Upper bound (ln P)", "None"))
 
+    # --- BACK-EXCHANGE CORRECTION ---
+    def _first_token_or_none(val):
+        """Strip a trailing unit (e.g. '273.15 K', 'None hr') and parse the first token."""
+        return _float_or_none(val.split()[0]) if val else None
+
+    bx = raw.get("BACK-EXCHANGE CORRECTION", {})
+    bx_correct = bx.get("Enabled", "No") == "Yes"
+    bx_mode = bx.get("Strategy") if bx_correct else None
+    quench_pH = _float_or_none(bx.get("Quench pH", "None")) if bx_correct else None
+    quench_temp = _first_token_or_none(bx.get("Quench temperature", "None")) if bx_correct else None
+    maxd_file = _none(bx.get("MaxD file", "None")) if bx_correct else None
+    tau_lower = _first_token_or_none(bx.get("Tau lower bound", "None")) if bx_correct else None
+    tau_upper = _first_token_or_none(bx.get("Tau upper bound", "None")) if bx_correct else None
+    bx_joint_drop_last = bx.get("Joint drop last timepoint", "No") == "Yes"
+
     config: Dict[str, Any] = {
         "base": base_dir,
         "assignments": assignments_file,
@@ -692,6 +716,19 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
         "exclude": exclude,
         "interpolate": interpolate,
         "kinetic_fill": kinetic_fill,
+        "dynamix_file": dynamix_file,
+        "dynamix_state": dynamix_state,
+        "dynamix_norm_method": dynamix_norm_method,
+        "dynamix_d2o_perc": dynamix_d2o_perc,
+        "dynamix_input_time_unit": dynamix_input_time_unit,
+        "bx_correct": bx_correct,
+        "bx_mode": bx_mode,
+        "quench_pH": quench_pH,
+        "quench_temp": quench_temp,
+        "maxd_file": maxd_file,
+        "tau_lower": tau_lower,
+        "tau_upper": tau_upper,
+        "bx_joint_drop_last": bx_joint_drop_last,
     }
     return config
 
@@ -796,6 +833,13 @@ def read_dynamix(
         Labeling time points in output_time_unit.
     assignments : np.ndarray, shape (n_peptides, 3)
         Assignment matrix [[1-based_idx, start_res, end_res], ...].
+    max_uptake : np.ndarray, shape (n_peptides,)
+        Per-peptide denominator actually used to build the fraction
+        (norm_method 1: d2o_perc/100 x MaxUptake; norm_method 2: fd - control,
+        the empirical fully-deuterated ceiling). NaN for norm_method 3 (no
+        normalization applied). Multiplying a fitted fraction by this value
+        reverses the normalization exactly — unlike the theoretical
+        exchangeable-amide count (N_ex), which ignores back-exchange loss.
     """
     import pandas as pd
 
@@ -849,6 +893,7 @@ def read_dynamix(
     )
 
     dexp_arr = np.zeros((len(peptides), len(output_times)), dtype=float)
+    max_uptake_arr = np.full(len(peptides), np.nan, dtype=float)
 
     for i, (start, end) in enumerate(peptides):
         sub = data[(data["Start"] == start) & (data["End"] == end)]
@@ -856,9 +901,11 @@ def read_dynamix(
 
         if norm_method == "1":
             max_uptake = (d2o_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
+            max_uptake_arr[i] = max_uptake
         elif norm_method == "2":
             fd = float(sub[sub["Time"] == times_raw[-1]]["Dt"].mean(skipna=True))
             max_uptake = fd if not np.isnan(fd) else (back_ex_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
+            max_uptake_arr[i] = max_uptake - control
         else:
             max_uptake = None  # method 3: no normalization
 
@@ -884,4 +931,4 @@ def read_dynamix(
         dtype=int,
     )
 
-    return dexp_arr, converted_times, assignments_arr
+    return dexp_arr, converted_times, assignments_arr, max_uptake_arr

@@ -134,6 +134,8 @@ def _build_expfact_cmd(config: dict, stage: dict, stage_idx: int,
             cmd += ["--tau-lower", str(config["tau_lower"])]
         if config.get("tau_upper") is not None:
             cmd += ["--tau-upper", str(config["tau_upper"])]
+        if config.get("bx_joint_drop_last"):
+            cmd += ["--bx-joint-drop-last"]
 
     return cmd, prefix
 

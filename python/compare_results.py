@@ -184,6 +184,7 @@ def read_lnp_ground_truth(lnp_file: Path) -> np.ndarray:
     return result
 
 
+
 def read_all_sp(sp_file: Path) -> Tuple[np.ndarray, np.ndarray]:
     """
     Read all.sp file containing all replicate solutions.
@@ -2102,6 +2103,8 @@ The script will:
                        help='Output prefix for plots (default: comparison)')
     parser.add_argument('--compare_mode', choices=['best', 'average', 'both', 'all_runs'], default='both',
                        help='Compare against best run, average, both, or all runs (default: both). "all_runs" plots every run with low alpha to show consensus/divergence.')
+    parser.add_argument('--drop_last_tp', action='store_true',
+                        help='Remove the last timepoint from the ground truth D-uptake before plotting.')
     parser.add_argument('--plot_together', action='store_true',
                        help='Plot all folders together on the same plot for direct comparison')
     parser.add_argument('--exclude_lnp_threshold', type=float, default=None,
@@ -2194,7 +2197,7 @@ The script will:
         if not dynamx_path.exists():
             logger.error(f"DynamX file not found: {dynamx_path}")
             sys.exit(1)
-        true_dexp, true_times, _ass_arr = read_dynamix(
+        true_dexp, true_times, _ass_arr, _ = read_dynamix(
             dynamx_path, args.state, args.norm_method, args.d2o_perc, args.time_unit, "hr"
         )
         _dynamx_assignments = [(int(r[0]), int(r[1]), int(r[2]), "") for r in _ass_arr]
@@ -2209,6 +2212,12 @@ The script will:
             sys.exit(1)
         true_dexp, true_times = read_dexp_dpred(dexp_path)
         logger.info(f"Loaded ground truth Dexp: {true_dexp.shape[0]} peptides, {true_dexp.shape[1]} timepoints")
+
+    if true_dexp is not None and getattr(args, 'drop_last_tp', False):
+        true_dexp  = true_dexp[:, :-1]
+        true_times = true_times[:-1]
+        logger.info(f"--drop_last_tp: removed last timepoint. Remaining: {true_dexp.shape[1]} timepoints "
+                    f"(last kept: {true_times[-1]:.4f})")
 
     # Read peptide assignments if provided; fall back to DynamX-derived assignments
     peptide_info = None
@@ -2287,6 +2296,12 @@ The script will:
                 if best_dpred_path:
                     dpred_matrix, dpred_times = read_dexp_dpred(best_dpred_path)
                     logger.info(f"  Loaded best Dpred: {dpred_matrix.shape[0]} peptides, {dpred_matrix.shape[1]} timepoints")
+                    # Trim Dpred to match Dexp timepoints when drop_last_tp removed one
+                    n_tp = true_dexp.shape[1]
+                    if dpred_matrix.shape[1] > n_tp:
+                        dpred_matrix = dpred_matrix[:, :n_tp]
+                        dpred_times  = dpred_times[:n_tp]
+                        logger.info(f"  Trimmed Dpred to {n_tp} timepoints to match Dexp")
                     dexp_results[folder_key] = (dpred_matrix, dpred_times)
 
     # Perform clustering if enabled

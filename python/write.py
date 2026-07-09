@@ -207,6 +207,9 @@ def write_fitting_settings(
     quench_temp: Optional[float] = None,
     maxd_file: Optional[str] = None,
     maxd_source: Optional[str] = None,
+    tau_lower: Optional[float] = None,
+    tau_upper: Optional[float] = None,
+    bx_joint_drop_last: bool = False,
 ) -> None:
     """
     Write all fitting settings to a plain text file.
@@ -307,7 +310,7 @@ def write_fitting_settings(
             f.write(f"State: {dynamix_state or 'Not specified'}\n")
             f.write(f"Normalization method: {dynamix_norm_method} ({norm_labels.get(dynamix_norm_method, 'unknown')})\n")
             if dynamix_norm_method == "1":
-                f.write(f"D2O%%: {dynamix_d2o_perc}\n")
+                f.write(f"D2O%: {dynamix_d2o_perc}\n")
             f.write(f"Input time unit: {dynamix_input_time_unit or 'min'}\n")
             f.write("\n")
 
@@ -368,6 +371,10 @@ def write_fitting_settings(
                                       "overestimates tau for protected regions)",
                 }.get(maxd_source, maxd_source)
                 f.write(f"MaxD source: {_src_label}\n")
+            f.write(f"Tau lower bound: {tau_lower if tau_lower is not None else 'None'} hr\n")
+            f.write(f"Tau upper bound: {tau_upper if tau_upper is not None else 'None'} hr\n")
+            if bx_mode == "joint":
+                f.write(f"Joint drop last timepoint: {'Yes' if bx_joint_drop_last else 'No'}\n")
         f.write("\n")
 
         f.write(f"{separator}\n")

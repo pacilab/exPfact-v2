@@ -163,8 +163,11 @@ def run_bx(base_dir, dexp, assignments, pfact, random_steps, time_points,
 
     # --- Outputs ---
     write_pfact(output_file, lnP_final)
-    # tau and bx_pct are the same across replicates (MaxD mode) or per-replicate
-    # but only written once using the base output name to avoid N identical copies.
+    # maxd mode: tau is identical across all replicas → write once under the base name.
+    # joint mode: tau is unique per replica → also write per-run so the best run's
+    #   tau can be recovered later (e.g. by plot_kinetic_curves.py).
+    if bx_mode == "joint":
+        write_tau(output_file, tau_final)
     if rep_num == 1:
         tau_out = base_output if base_output is not None else output_file
         write_tau(tau_out, tau_final)
@@ -187,7 +190,7 @@ def run_bx(base_dir, dexp, assignments, pfact, random_steps, time_points,
     )
     print(f"[BX] Final cost (with harm, Da^2): {score_harm}")
     print(f"[BX] Final cost (no harm,   Da^2): {rms_no_harm}")
-    return (rep_num, score_harm, rms_no_harm)
+    return (rep_num, score_harm, rms_no_harm, tau_final)
 
 
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
@@ -284,6 +287,7 @@ def main(argv):
     parser.add_argument("--maxd", type=str, default=None, help="Path to a MaxD file (one absolute-uptake value per peptide, in Da, matching .dexp row order). Optional: if omitted in maxd mode, the last labeled timepoint of dexp is used as an approximate MaxD substitute.")
     parser.add_argument("--tau-lower", type=float, default=None, help=f"Lower bound for tau (back-exchange time, in hours). Default: {TAU_LOWER_BOUND} hr.")
     parser.add_argument("--tau-upper", type=float, default=None, help=f"Upper bound for tau (back-exchange time, in hours). Default: {TAU_UPPER_BOUND} hr. For a standard LC/MS pipeline of 15 min, 0.5 is a physically realistic ceiling.")
+    parser.add_argument("--bx-joint-drop-last", action="store_true", default=False, help="Joint BX mode only: exclude the last timepoint from the kinetic fit. Useful when the final timepoint is near saturation and would dominate the tau estimate.")
     parser.add_argument("--kint-reference", choices=["PDLA", "3Ala"], default="PDLA", help="Reference model for kint calculation. 'PDLA' (default) uses Nguyen 2018 corrected rates. '3Ala' uses the older Bai 1993 alanine-tripeptide rates.")
 
     if len(argv) > 0 and argv[0].endswith(".json"):
@@ -351,6 +355,8 @@ def main(argv):
                     _full_cfg["tau_lower"] = opts.tau_lower
                 if opts.tau_upper is not None:
                     _full_cfg["tau_upper"] = opts.tau_upper
+                if opts.bx_joint_drop_last:
+                    _full_cfg["bx_joint_drop_last"] = True
             _anneal_pipeline(_full_cfg)
             return
 
@@ -362,6 +368,7 @@ def main(argv):
                    "maxd_file": opts.maxd,
                    "tau_lower": opts.tau_lower,
                    "tau_upper": opts.tau_upper,
+                   "bx_joint_drop_last": bool(opts.bx_joint_drop_last),
                    "kint_reference": opts.kint_reference,
                  }
         # Store file paths for settings export
@@ -385,7 +392,7 @@ def main(argv):
                     raise ValueError(
                         f"--state is required when the DynamX file contains multiple states: {available}"
                     )
-            dexp_data, times_data, assignments_arr = read_dynamix(
+            dexp_data, times_data, assignments_arr, _ = read_dynamix(
                 opts.dynamix, state, opts.norm_method,
                 opts.d2o_perc, opts.input_time_unit or "min", "hr",
             )
@@ -430,6 +437,7 @@ def main(argv):
         config.setdefault("maxd_file", None)
         config.setdefault("tau_lower", None)
         config.setdefault("tau_upper", None)
+        config.setdefault("bx_joint_drop_last", False)
         config.setdefault("kint_reference", "PDLA")
 
     # ---------------- Back-exchange (BX) validation ----------------
@@ -483,6 +491,15 @@ def main(argv):
         else:
             config["maxd"] = None
             config["maxd_source"] = None
+            if config.get("bx_joint_drop_last", False):
+                config["dexp"] = config["dexp"][:, :-1]
+                config["times"] = config["times"][:-1]
+                if config.get("weights") is not None:
+                    config["weights"] = config["weights"][:, :-1]
+                log.info(
+                    f"[BX] Joint mode: last timepoint dropped. "
+                    f"Remaining timepoints used for kinetic fit: {len(config['times'])}"
+                )
 
 
 
@@ -621,6 +638,9 @@ def main(argv):
         quench_temp=config.get("quench_temp") if config.get("bx_correct") else None,
         maxd_file=config.get("maxd_file") if config.get("bx_correct") else None,
         maxd_source=config.get("maxd_source") if config.get("bx_correct") else None,
+        tau_lower=config.get("tau_lower") if config.get("bx_correct") else None,
+        tau_upper=config.get("tau_upper") if config.get("bx_correct") else None,
+        bx_joint_drop_last=config.get("bx_joint_drop_last", False) if config.get("bx_correct") else False,
     )
     log.info(f"Fitting settings written to {settings_file}")
 
@@ -670,9 +690,28 @@ def main(argv):
     scores_file = f"{config['output']}_all_scores.csv"
     with open(scores_file, "w") as f:
         f.write("Replicate,Cost_with_harm,Cost_no_harm\n")
-        for rep, score_harm, score_no_harm in results_sorted:
+        for rep, score_harm, score_no_harm, *_ in results_sorted:
             f.write(f"{rep},{score_harm},{score_no_harm}\n")
     log.info(f"All scores written to {scores_file}")
+
+    # Overwrite shared bx_pct.csv with the best run's tau so it reflects the
+    # best solution rather than replica 1 (which may be far from optimal).
+    if bx_on and config.get("n_rep", 1) > 1:
+        best = min(results, key=lambda x: x[1])   # lowest cost (with harmonics)
+        best_rep, _, _, best_tau = best
+        seq  = config.get("sequence")
+        kback_final = build_kback_matrix(
+            seq, assignments,
+            config.get("quench_temp", 273.15),
+            config.get("quench_pH",   2.5),
+        )
+        shared_out = os.path.join(config.get("base", "."), config["output"])
+        write_bx_pct(
+            shared_out, best_tau, kback_final, assignments,
+            n_term_exclude=config.get("n_term_exclude", 1),
+        )
+        log.info(f"[BX] bx_pct.csv updated with best run (rep {best_rep}) tau.")
+
     log.info(f"ExPfact ends, total time: {time.time() - tic:.3f} s")
 
 if __name__ == "__main__":
