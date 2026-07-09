@@ -9,7 +9,8 @@ It provides controls for two related scripts:
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
-    QPushButton, QSpinBox, QDoubleSpinBox, QGroupBox, QComboBox, QLabel
+    QPushButton, QSpinBox, QDoubleSpinBox, QGroupBox, QComboBox, QLabel,
+    QScrollArea
 )
 
 class IsotopesTab(QWidget):
@@ -23,7 +24,15 @@ class IsotopesTab(QWidget):
 
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
-        main_layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        content = QWidget()
+        main_layout = QVBoxLayout(content)
 
         hisotope_group = self._create_hisotope_group()
         isenv_group = self._create_isenv_group()
@@ -31,6 +40,9 @@ class IsotopesTab(QWidget):
         main_layout.addWidget(hisotope_group)
         main_layout.addWidget(isenv_group)
         main_layout.addStretch()
+
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
 
     def _create_hisotope_group(self):
         """Creates the group box for the Hisotope.py script."""

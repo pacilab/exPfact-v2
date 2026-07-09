@@ -9,7 +9,7 @@ embedded Matplotlib canvas to visualize the calculated <ln(P)> values per residu
 import numpy as np
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
-    QPushButton, QSpinBox, QDoubleSpinBox
+    QPushButton, QSpinBox, QDoubleSpinBox, QScrollArea
 )
 from matplotlib.backends.backend_qtagg import NavigationToolbar2QT as NavigationToolbar
 from matplotlib.ticker import MaxNLocator
@@ -31,7 +31,13 @@ class MD2PfactTab(QWidget):
 
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
-        main_layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        content = QWidget()
+        main_layout = QVBoxLayout(content)
         form_layout = QFormLayout()
 
         self.md2pfact_pdb_edit = QLineEdit()
@@ -69,6 +75,8 @@ class MD2PfactTab(QWidget):
         main_layout.addWidget(run_button)
 
         self._setup_plot_area(main_layout)
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
 
     def _setup_plot_area(self, parent_layout):
         """Creates and adds the Matplotlib canvas and toolbar."""

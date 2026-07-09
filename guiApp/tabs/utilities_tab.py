@@ -10,7 +10,8 @@ import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QDoubleSpinBox, QComboBox,
-    QMessageBox, QGroupBox, QRadioButton, QTabWidget, QButtonGroup, QCheckBox
+    QMessageBox, QGroupBox, QRadioButton, QTabWidget, QButtonGroup, QCheckBox,
+    QScrollArea
 )
 
 class UtilitiesTab(QWidget):
@@ -22,17 +23,29 @@ class UtilitiesTab(QWidget):
         self.main_window = main_window
         self._setup_ui()
 
+    @staticmethod
+    def _make_scrollable(content: QWidget) -> QWidget:
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        scroll.setWidget(content)
+        container = QWidget()
+        layout = QVBoxLayout(container)
+        layout.setContentsMargins(0, 0, 0, 0)
+        layout.addWidget(scroll)
+        return container
+
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
         main_layout = QVBoxLayout(self)
         util_tab_widget = QTabWidget(self)
 
-        util_tab_widget.addTab(self._create_dnyx_tab(), "Process DynamX")
-        util_tab_widget.addTab(self._create_cv_tab(), "Cross Validation")
-        util_tab_widget.addTab(self._create_desc_stats_tab(), "Descriptive Statistics")
-        util_tab_widget.addTab(self._create_clustering_tab(), "Clustering")
-        util_tab_widget.addTab(self._create_generate_tab(), "Generate Dataset")
-        util_tab_widget.addTab(self._create_hxms_conversion_tab(), "HXMS Conversion")
+        util_tab_widget.addTab(self._make_scrollable(self._create_dnyx_tab()), "Process DynamX")
+        util_tab_widget.addTab(self._make_scrollable(self._create_cv_tab()), "Cross Validation")
+        util_tab_widget.addTab(self._make_scrollable(self._create_desc_stats_tab()), "Descriptive Statistics")
+        util_tab_widget.addTab(self._make_scrollable(self._create_clustering_tab()), "Clustering")
+        util_tab_widget.addTab(self._make_scrollable(self._create_generate_tab()), "Generate Dataset")
+        util_tab_widget.addTab(self._make_scrollable(self._create_hxms_conversion_tab()), "HXMS Conversion")
 
         main_layout.addWidget(util_tab_widget)
 
@@ -50,9 +63,9 @@ class UtilitiesTab(QWidget):
 
         # Create nested tab widget for DynamX processing options
         dynamx_tab_widget = QTabWidget(tab)
-        dynamx_tab_widget.addTab(self._create_cluster_to_expfact_tab(), "Cluster to ExPfact")
-        dynamx_tab_widget.addTab(self._create_state_to_expfact_tab(), "State to ExPfact")
-        dynamx_tab_widget.addTab(self._create_cluster_to_state_tab(), "Cluster to State")
+        dynamx_tab_widget.addTab(self._make_scrollable(self._create_cluster_to_expfact_tab()), "Cluster to ExPfact")
+        dynamx_tab_widget.addTab(self._make_scrollable(self._create_state_to_expfact_tab()), "State to ExPfact")
+        dynamx_tab_widget.addTab(self._make_scrollable(self._create_cluster_to_state_tab()), "Cluster to State")
 
         layout.addWidget(dynamx_tab_widget)
         return tab

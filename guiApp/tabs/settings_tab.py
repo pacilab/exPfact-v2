@@ -10,7 +10,7 @@ import os
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
     QPushButton, QDoubleSpinBox, QComboBox, QGroupBox, QMessageBox,
-    QFileDialog, QLabel
+    QFileDialog, QLabel, QScrollArea
 )
 from PyQt6.QtCore import pyqtSignal, QTimer
 
@@ -33,7 +33,15 @@ class SettingsTab(QWidget):
 
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
-        main_layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+
+        content = QWidget()
+        main_layout = QVBoxLayout(content)
 
         # Paths Group
         paths_group = self._create_paths_group()
@@ -68,6 +76,9 @@ class SettingsTab(QWidget):
         self._status_timer.timeout.connect(lambda: self._status_label.setText(""))
 
         main_layout.addStretch()
+
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
 
     def _create_paths_group(self):
         """Creates the 'Output Paths' group box."""

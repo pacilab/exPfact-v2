@@ -7,7 +7,7 @@ predicts deuterium uptake values based on a given set of protection factors.
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,
-    QPushButton, QSpinBox, QDoubleSpinBox, QRadioButton, QCheckBox
+    QPushButton, QSpinBox, QDoubleSpinBox, QRadioButton, QCheckBox, QScrollArea
 )
 
 class Pfact2DpredTab(QWidget):
@@ -21,7 +21,13 @@ class Pfact2DpredTab(QWidget):
 
     def _setup_ui(self):
         """Initializes and lays out the UI components for this tab."""
-        main_layout = QVBoxLayout(self)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QScrollArea.Shape.NoFrame)
+        content = QWidget()
+        main_layout = QVBoxLayout(content)
         form_layout = QFormLayout()
 
         self.pfact2dpred_pfact_edit = QLineEdit()
@@ -94,6 +100,8 @@ class Pfact2DpredTab(QWidget):
         run_button.clicked.connect(self._run_pfact2dpred)
         main_layout.addWidget(run_button)
         main_layout.addStretch()
+        scroll.setWidget(content)
+        outer.addWidget(scroll)
 
     def _run_pfact2dpred(self):
         """Gathers settings and tells the main window to run the script."""
