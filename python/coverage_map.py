@@ -1,3 +1,26 @@
+"""
+Peptide Coverage Map Generator
+
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Generates and saves two coverage maps for an HDX-MS peptide list: an
+    amino-acid coverage plot showing how many peptides cover each residue,
+    and a peptide coverage plot showing each peptide as a horizontal line
+    spanning its start-end range along the protein sequence.
+
+Inputs:
+    sequence_file   .seq file with the protein sequence (positional)
+    peptide_file    peptide assignment file, format "N start end peptide" (positional)
+    --aa_out        output filename for the amino acid coverage plot (default: amino_acid_coverage.png)
+    --pep_out       output filename for the peptide coverage plot (default: peptide_coverage.png)
+
+Outputs:
+    Two PNG plots (300 DPI) saved to the specified output filenames.
+"""
+
 import matplotlib.pyplot as plt
 from matplotlib.ticker import MaxNLocator
 import numpy as np

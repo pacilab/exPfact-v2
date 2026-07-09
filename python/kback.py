@@ -1,10 +1,24 @@
 """
-Back-exchange rate (kback) calculator for deuterated proteins in H2O.
+Intrinsic Back-Exchange Rate (kback) Calculator for HDX-MS
 
-Based on the work of Bai et al. (1993), Connelly et al. (1993), Nguyen et al. (2018)
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Copyright (C) 2019-2020 Emanuele Paci, Simon P. Skinner, Michele Stofella
-GPL-2.0 License
+Description:
+    Computes intrinsic back-exchange rates (kback) for deuterated
+    peptides/proteins in H2O under quench conditions, following the
+    method of Bai et al. (1993), Connelly et al. (1993), and Nguyen
+    et al. (2018). Provides both per-peptide and whole-sequence
+    back-exchange rate calculations, including terminal corrections.
+
+Inputs:
+    Peptide/protein sequence, peptide assignment matrix, quench
+    temperature (K), and quench pH.
+
+Outputs:
+    Return values only (kback arrays, in hr^-1, with -1 sentinels for
+    prolines and the lost first amide) — this module performs no file I/O.
 """
 
 from math import log10

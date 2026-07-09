@@ -1,10 +1,29 @@
 """
-Cross-validation module for exPfact.
+ExPfact Cross-Validation
 
-Performs leave-one-out cross-validation (LOOCV) across a range of harmonic penalty values (lambda)
-to determine model generalizability for HDX-MS protection factor fitting.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Author: E. Paci group (GPL-2.0), Refactored for clarity and performance
+Description:
+    Performs leave-one-out cross-validation (LOOCV) across a range of
+    harmonic penalty values (lambda) to determine model generalizability
+    for HDX-MS protection factor fitting. For each lambda, each time point
+    is held out in turn, exPfact is refit on the remaining data via
+    exPfact.run(), and the train/test error is accumulated.
+
+Inputs:
+    --dexp   experimental D-uptake file
+    --ass    peptide assignment (.list/.ass) file
+    --temp   temperature in Kelvin
+    --pH     solution pH
+    --seq    sequence file
+    (alternatively, a single JSON configuration file path as sys.argv[1])
+
+Outputs:
+    CVtest2.res: one row per lambda with lambda, mean training error, and
+    mean test error. Intermediate per-fold .pfact/.Dpred/.diff files are
+    written and then removed.
 """
 
 from exPfact import run

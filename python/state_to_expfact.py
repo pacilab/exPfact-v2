@@ -1,20 +1,32 @@
 """
 DynamX State File to exPfact Format Converter
-----------------------------------------------
 
-This script processes a DynamX state CSV file and generates:
-  - An assignment file (.ass) representing peptide coverage
-  - A normalized uptake file (.dexp) compatible with exPfact
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-State format already contains aggregated data with mean uptake values.
-This script converts the uptake data to normalized 0-1 format needed by exPfact.
+Description:
+    Processes a DynamX state-format CSV file (already-aggregated,
+    mean-uptake data) and generates the peptide assignment (.ass) and
+    normalized fractional uptake (.dexp) files needed by exPfact, for
+    every state found in the input file.
 
-Normalization options:
-  1. Theoretical maximum uptake (uses MaxUptake column)
-  2. Empirical maximum (uses highest observed uptake per peptide)
+    Normalization options:
+      1. Theoretical maximum uptake (MaxUptake column)
+      2. Empirical maximum (highest observed uptake per peptide)
+      3. No normalization (raw uptake in Daltons; not exPfact-compatible)
 
-Author: Mahmoud Shalash
-Date: 2025-12-16
+Inputs:
+    input_file (positional): DynamX state CSV export, with columns
+        Protein, Start, End, Sequence, State, Exposure, Uptake.
+    --norm_method: "1", "2", or "3" (see above).
+    --d2o_perc: D2O percentage, used only with norm_method=1.
+    --input_time_unit/--output_time_unit: time units (sec/min/hr) for
+        the input CSV and the generated .dexp file.
+
+Outputs:
+    <state>.ass  - peptide assignment file, per state.
+    <state>.dexp - normalized (or raw) uptake file, per state.
 """
 
 import argparse

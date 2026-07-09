@@ -36,7 +36,9 @@ Usage examples
         --t_min 0.001 --t_max 50000 --t_units hr \\
         --dynamx data.csv --state "WT" --dynamx_time_unit min
 
-Copyright (C) 2025 Mahmoud Shalash
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 """
 
 import argparse

@@ -1,12 +1,24 @@
 """
-File readers for HDX-MS input files.
+File Readers for HDX-MS Input Files
 
-Includes utilities to read assignment files, sequences, protection factors,
-intrinsic exchange rates, time points, and configuration files.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Copyright (C) 2019–2020 Emanuele Paci, Simon P. Skinner, Michele Stofella
-Upgraded by Mahmoud Shalash
-Licensed under GPL-2.0
+Description:
+    Collection of file-reading utilities shared across the exPfact
+    suite: peptide assignments, protein sequences, MaxD (fully
+    deuterated control) values, protection factors, intrinsic exchange
+    rates, labeling time points, experimental uptake (.dexp/DynamX),
+    and fitting-settings configuration files.
+
+Inputs:
+    Paths to the various exPfact file formats (.ass, .seq, .pfact,
+    .kint, .dexp, MaxD files, DynamX CSV exports, settings files).
+
+Outputs:
+    Return values only (numpy arrays, strings, dicts) — this module
+    performs no file writing.
 """
 
 import ast

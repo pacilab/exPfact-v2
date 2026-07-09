@@ -1,12 +1,22 @@
 """
-Intrinsic Exchange Rate Calculation for HDX-MS
-----------------------------------------------
+Intrinsic Forward Exchange Rate (kint) Calculation for HDX-MS
 
-This module provides functions to compute forward intrinsic exchange rates (kint)
-for peptides or proteins under given temperature and pH conditions.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Copyright (C) 2019-2020 Emanuele Paci group, code upgraded by Mahmoud Shalash
-Licensed under GPL-2.0
+Description:
+    Computes forward intrinsic exchange rates (kint) for peptides or
+    proteins under given temperature and pH conditions, using the
+    standard poly-DL-alanine (PDLA) or 3Ala reference model.
+
+Inputs:
+    Peptide/protein sequence, residue range, temperature (K), pH, and
+    choice of reference model ("PDLA" or "3Ala").
+
+Outputs:
+    Return values only (kint array in hr^-1, with -1 for prolines, and
+    a list of proline residue indices) — this module performs no file I/O.
 """
 
 from math import log10

@@ -1,11 +1,23 @@
 """
-Clustering of HDX-MS contiguous peptide regions using Mclust (via Rscript).
+HDX-MS Peptide Region Clustering
 
-- Reads peptide assignments from a file
-- Identifies contiguous regions between gaps in coverage
-- Calls `multi.r` R script to cluster each region using Mclust
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Author: Code updated by Mahmoud Shalash based on original code by E. Paci group
+Description:
+    Clusters HDX-MS contiguous peptide regions using Mclust (via Rscript).
+    Reads peptide assignments, identifies contiguous covered regions
+    between gaps in coverage, and calls the `multi.r` R script to cluster
+    each region using Mclust.
+
+Inputs:
+    --ass      peptide assignment file (.list / .ass)
+    --all_sp   sp file used by the R clustering script (default: all.sp)
+
+Outputs:
+    Clustering results written by the `multi.r` R script for each
+    contiguous covered region; progress/status messages printed to stdout.
 """
 
 import argparse

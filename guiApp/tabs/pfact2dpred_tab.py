@@ -1,9 +1,22 @@
 """
 ExPfact Suite GUI - Pfact to Dpred Tab
 
-This module defines the user interface for the 'Pfact to Dpred' tab. It
-provides the necessary input fields to run the pfact2dpred.py script, which
-predicts deuterium uptake values based on a given set of protection factors.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the user interface for the 'Pfact to Dpred' tab. It provides the
+    necessary input fields to run the pfact2dpred.py script, which predicts
+    deuterium uptake values based on a given set of protection factors.
+
+Inputs:
+    Pfact/assignments/times/sequence file paths and prediction parameters
+    (e.g. temperature) entered in the tab's forms.
+
+Outputs:
+    Launches python/pfact2dpred.py as a subprocess via the main window's
+    _run_script().
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,

@@ -3,9 +3,22 @@
 """
 ExPfact Suite GUI - Main Application Launcher
 
-This script serves as the entry point for the ExPfact Suite GUI application.
-It initializes the QApplication, loads the main window, applies a theme,
-and starts the event loop.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Entry point for the ExPfact Suite GUI application. Initializes the
+    QApplication, loads the main window, applies the (optional) dark theme,
+    and starts the Qt event loop.
+
+Inputs:
+    None (no command-line arguments); reads the optional qdarktheme
+    package if installed.
+
+Outputs:
+    Launches the ExPfactGUI main window and runs the application until
+    the user closes it.
 """
 
 import sys

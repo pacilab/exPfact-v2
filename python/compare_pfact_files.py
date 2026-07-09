@@ -2,16 +2,26 @@
 """
 Protection Factor File Comparison Script
 
-This script compares multiple .pfact files against ground truth ln(P) values
-and performs statistical analysis to evaluate different methods.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Features:
-- Compare 1 or more .pfact files against ground truth
-- Handle multiple file formats (single-line, multi-line, with/without std)
-- Handle NaN as missing data (-1 is treated as valid ln(P) value)
-- Calculate metrics: MAE, RMSE, R², Pearson Correlation, Spearman Correlation
-- Statistical tests: Paired t-test, ANOVA, Tukey HSD post-hoc
-- Generate table format statistics, detailed CSV, and plots
+Description:
+    Compares multiple .pfact files against ground truth ln(P) values and
+    performs statistical analysis to evaluate different fitting methods.
+    Handles multiple file formats (single-line, multi-line, with/without
+    std) and treats NaN as missing data (-1 is a valid ln(P) value).
+    Calculates MAE, RMSE, R^2, Pearson and Spearman correlation, and runs
+    paired t-test, ANOVA, and Tukey HSD post-hoc statistical tests.
+
+Inputs:
+    --lnp_true      ground-truth .pfact file
+    --pfact_files   one or more .pfact files to compare against ground truth
+    --labels        optional labels for each compared method
+
+Outputs:
+    Table-format statistics, a detailed CSV of per-residue comparisons, and
+    comparison plots.
 
 Usage:
     python compare_pfact_files.py --lnp_true truth.pfact --pfact_files method1.pfact method2.pfact

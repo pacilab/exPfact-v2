@@ -1,8 +1,22 @@
 """
 Peptide Exclusion Dialog for ExPfact Suite GUI.
 
-This module provides a dialog for selecting which peptides to exclude from fitting.
-Users can visually select/deselect peptides via checkboxes in a table format.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Provides a dialog for selecting which peptides to exclude from fitting.
+    Users can visually select/deselect peptides via checkboxes in a table
+    format (columns: N | Range | Length | Seq).
+
+Inputs:
+    Constructor arguments: list of (index, start, end) peptide tuples parsed
+    from an assignments file, and an optional full protein sequence.
+
+Outputs:
+    The set of excluded/included peptide indices, retrieved by the caller
+    (ExpfactTab) after the dialog is accepted.
 """
 
 from PyQt6.QtWidgets import (

@@ -1,9 +1,26 @@
 """
 Regularization Annealing Dialog for ExPfact Suite GUI.
 
-Allows the user to configure and launch a multi-stage harmonic annealing
-pipeline. Each stage has its own harmonic penalty, perturbation std,
-replicate count, and top-% for averaging. The last stage always has harm=0.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Allows the user to configure a multi-stage harmonic annealing pipeline
+    for use with python/regularizationAnnealing.py. Each stage has its own
+    harmonic penalty, perturbation std, replicate count, and top-% for
+    averaging. The last stage always has harm=0. Reads input files,
+    temperature, pH, optimizer, and bounds from the parent ExpfactTab so
+    those don't need to be re-entered here.
+
+Inputs:
+    Per-stage parameters entered in the dialog's table, plus the parent
+    ExpfactTab's current input file/parameter selections.
+
+Outputs:
+    Writes the assembled stage configuration to a JSON file under the
+    results directory (settings.results_dir) for the annealing pipeline to
+    consume.
 """
 
 import json

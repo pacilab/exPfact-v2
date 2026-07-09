@@ -1,11 +1,26 @@
 """
 ExPfact Suite GUI - Main Window
 
-This module defines the main window of the application, ExPfactGUI.
-It sets up the main structure including the tabbed interface, the log output area,
-and the status bar. It also contains the core logic for running external Python
-scripts as subprocesses and handling their output. The individual tabs are
-imported from the 'tabs' module and added to the main window's tab widget.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the main window of the application, ExPfactGUI. It sets up the
+    main structure including the tabbed interface, the console/log output
+    area, and the status bar. It also contains the core logic for running
+    external Python scripts as subprocesses and handling their output. The
+    individual tabs are imported from the 'tabs' module and added to the
+    main window's tab widget.
+
+Inputs:
+    User interactions via the individual tab widgets (file paths, fitting
+    parameters, settings); resolves PROJECT_ROOT/script paths at startup.
+
+Outputs:
+    Launches scripts in python/ as QProcess subprocesses, streams their
+    stdout to the console tab, parses any JSON result they emit, and
+    persists application settings via the settings manager.
 """
 
 import sys

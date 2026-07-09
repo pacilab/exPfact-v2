@@ -1,8 +1,23 @@
 """
 ExPfact Suite GUI - Settings Manager
 
-This module provides a singleton settings manager that handles loading,
-saving, and accessing application settings from a JSON configuration file.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Provides a singleton SettingsManager that handles loading, saving, and
+    accessing application settings (e.g. results/logs directories, protection
+    factor bounds, default optimizer, kint reference model) from a JSON
+    configuration file.
+
+Inputs:
+    project_root path passed to initialize(); settings values read/written
+    via get()/set()/update() from the various GUI tabs.
+
+Outputs:
+    Reads and writes config/settings.json under the project root; exposes
+    the current settings to the rest of the GUI application.
 """
 
 import os

@@ -1,7 +1,22 @@
 """
-Compute coarse isotopic envelope of fully protonated peptide using pyOpenMS.
+Fully Protonated Peptide Isotopic Envelope Calculator
 
-Author: E. Paci group (GPL-2.0), upgraded by Mahmoud Shalash
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Computes the coarse isotopic envelope of a fully protonated peptide
+    using pyOpenMS, for a given amino acid sequence and charge state.
+
+Inputs:
+    --seq   peptide sequence (one-letter amino acid code)
+    --z     charge state (positive integer)
+
+Outputs:
+    A dictionary mapping m/z values to relative intensities
+    (sum-normalized to 100), optionally written to '<sequence>.txt' with
+    columns: index, m/z, sum-normalized intensity, max-normalized intensity.
 """
 
 import os

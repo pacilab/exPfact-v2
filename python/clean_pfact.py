@@ -1,15 +1,22 @@
 """
-Clean .pfact files by removing lines with IDs listed in 'none.dat'.
+.pfact File Cleaner
 
-For each .pfact file in the current directory:
-- Remove any lines where the first column matches an entry in 'none.dat'
-- Save the cleaned file with a .cpfact extension
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Author: 
-    - Original author:
-        - Emanuele Paci, Simon P. Skinner, Michele Stofella
-    - Updated by:
-        Mahmoud Shalash
+Description:
+    Clean .pfact files by removing lines whose residue ID is listed in an
+    exclusion file. For each .pfact file in the current directory, any line
+    whose first column matches an entry in 'none.dat' is dropped and the
+    result saved with a .cpfact extension.
+
+Inputs:
+    All .pfact files in the current working directory, plus 'none.dat'
+    (one excluded residue ID per line).
+
+Outputs:
+    One cleaned .cpfact file per input .pfact file, written alongside it.
 """
 
 import os

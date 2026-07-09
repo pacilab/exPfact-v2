@@ -1,17 +1,24 @@
 """
-HDX kinetic constants and parameters for hydrogen-deuterium exchange
-in a protonated protein placed in D₂O solution.
+HDX Kinetic Constants (H/D Exchange, Protein in D2O)
 
-Constants are primarily based on:
-- Bai et al., 1993 (for backbone exchange)
-- Mori et al., 1997 (for D and E side chains)
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-This module provides temperature and pH-dependent functions for:
-- Deuteron/hydroxide concentration
-- Temperature activation scaling (Arrhenius)
-- pKa shifts of histidine, aspartic acid, and glutamic acid
+Description:
+    HDX kinetic constants and parameters for hydrogen-deuterium exchange
+    of a protonated protein placed in D2O solution. Constants are based
+    primarily on Bai et al. (1993) for backbone exchange and Mori et al.
+    (1997) for Asp/Glu side chains. Provides temperature- and pH-dependent
+    functions for deuteron/hydroxide concentration, Arrhenius temperature
+    scaling, and pKa shifts of histidine, aspartic acid, and glutamic acid.
 
-Refactored from original code by E. Paci group (GPL-2.0).
+Inputs:
+    None (constants module; consumed by kint-calculation code elsewhere in
+    the suite).
+
+Outputs:
+    None (defines module-level constants and helper functions only).
 """
 
 from math import exp, log10

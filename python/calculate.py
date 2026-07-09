@@ -1,7 +1,27 @@
-# calculate.py
 """
-Core calculation functions for ExPfact with Torch backend support.
-This module acts as an interface to the selected optimization backend.
+ExPfact Core Optimization Library
+
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Core calculation functions used by the exPfact fitting pipeline: the
+    residual-mean-square cost function, the harmonic smoothness
+    regularization term, random-search initialization, and the scipy-based
+    protection-factor optimizer. Also includes the back-exchange correction
+    (BX) fitting path (MaxD pre-fit, global-tau pre-fit, joint fit). Acts as
+    an interface to the selected optimization backend.
+
+Inputs:
+    Predicted/experimental uptake arrays, time points, peptide assignments,
+    intrinsic exchange rates (kint), regularization strength, and optimizer
+    bounds/tolerances, supplied by callers such as exPfact.py.
+
+Outputs:
+    Fitted protection factor (and, when BX is enabled, back-exchange
+    parameter) arrays, plus optimizer result objects; no files are written
+    directly by this module.
 """
 
 import numpy as np

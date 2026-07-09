@@ -1,4 +1,29 @@
-# python/generate_dataset.py
+"""
+Synthetic Dataset Generator for ExPfact Testing
+
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Generates a random synthetic dataset for exercising and testing the
+    exPfact pipeline: a random protein sequence, ground-truth ln(P) values
+    (random or fixed, NaN for prolines), and a peptide list (either
+    randomly sampled or exhaustively overlapping at a fixed length).
+
+Inputs:
+    --length          protein sequence length (default: 100)
+    --seed            random seed (optional)
+    --peptide_length  generate overlapping peptides of a fixed length (optional)
+    --fixed_lnp       fixed ln(p) value for all non-proline residues (optional)
+    --min_len/--max_len  peptide length range for random mode
+    --num_pep/--pep_ratio  exact peptide count or ratio of sequence length
+
+Outputs:
+    A timestamped output directory containing config.txt (generation
+    settings), sequence.seq, a ground-truth ln(p) CSV, and a .ass peptide
+    assignment file.
+"""
 
 import argparse
 import os

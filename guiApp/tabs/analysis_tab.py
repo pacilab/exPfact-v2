@@ -1,10 +1,24 @@
 """
 ExPfact Suite GUI - Analysis Tab
 
-This module defines the user interface for the 'Analysis' tab. It provides
-a nested tab widget with multiple analysis tools:
-- Protection Factor Analysis: Compare ExPfact optimization results against ground truth
-- Digestion Analysis: Analyze peptide coverage, redundancy, and cleavage patterns
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the user interface for the 'Analysis' tab. It provides a nested
+    tab widget with multiple analysis tools:
+    - Protection Factor Analysis: Compare ExPfact optimization results against ground truth
+    - Digestion Analysis: Analyze peptide coverage, redundancy, and cleavage patterns
+
+Inputs:
+    User-selected result/ground-truth files and analysis options entered in
+    the tab's forms.
+
+Outputs:
+    Renders comparison and coverage plots on embedded MplCanvas widgets
+    (optionally opened in a detached plot window) and displays computed
+    statistics in the UI.
 """
 import os
 import numpy as np

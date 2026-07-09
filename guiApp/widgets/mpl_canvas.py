@@ -1,10 +1,22 @@
 """
 ExPfact Suite GUI - Matplotlib Canvas Widget
 
-This module provides MplCanvas, a custom PyQt6 widget for embedding
-Matplotlib plots within the application. It encapsulates a Matplotlib
-Figure and FigureCanvasQTAgg, making it easy to integrate plotting
-capabilities into any part of the GUI.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Provides MplCanvas, a custom PyQt6 widget for embedding Matplotlib plots
+    within the application. It encapsulates a Matplotlib Figure and
+    FigureCanvasQTAgg, making it easy to integrate plotting capabilities
+    into any part of the GUI.
+
+Inputs:
+    Constructor arguments: parent widget, figure width/height (inches), dpi.
+
+Outputs:
+    A QWidget (FigureCanvasQTAgg subclass) exposing .fig and .axes for
+    callers to draw Matplotlib plots onto.
 """
 
 import matplotlib

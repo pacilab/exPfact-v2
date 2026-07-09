@@ -1,3 +1,41 @@
+"""
+ExPfact: HDX-MS Protection Factor Fitting Engine
+
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Core fitting engine of the exPfact suite. Given experimental deuterium
+    uptake data (peptide-resolved, .dexp or DynamX CSV) and peptide
+    assignments, fits per-residue protection factors ln(P) by minimizing
+    the weighted residual mean square between predicted and experimental
+    uptake, optionally with harmonic-smoothness regularization. Supports
+    the standard (non-BX) forward model as well as an optional
+    back-exchange-corrected (BX) fitting mode (MaxD pre-fit, global-tau
+    pre-fit, or joint tau/lnP fit), multi-replicate runs via
+    multiprocessing, and multi-stage regularization annealing.
+
+Inputs:
+    --dexp/--dynamix   experimental deuterium uptake (peptide-resolved
+                       .dexp file, or a DynamX cluster CSV + --state)
+    --ass              peptide assignment (.ass/.list) file
+    --seq              protein sequence file
+    --temp/--pH        experimental temperature (K) and pH
+    --pfact            optional initial ln(P) values to warm-start the fit
+    --harm/--rand/--method/--tol/--rep/--ncores  regularization strength,
+                       random-search steps, optimizer method, tolerance,
+                       replicate count, and worker count
+    --bx-correct and related --bx-mode/--quench-ph/--quench-temp/--maxd/
+                       --tau-lower/--tau-upper  back-exchange correction options
+    (see the argparse block below for the full set of options)
+
+Outputs:
+    <out>.pfact (fitted ln(P) per residue), <out>.Dpred (predicted uptake
+    curves), <out>.diff (per-peptide fit residuals), and, in BX mode,
+    <out>.tau/<out>.bx_pct; final cost-function values are also printed.
+"""
+
 import os, sys, time, argparse, json, random
 from multiprocessing import Pool
 import numpy as np

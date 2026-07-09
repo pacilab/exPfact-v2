@@ -1,10 +1,17 @@
 #!/usr/bin/env python3
 """
-Regularization Annealing for ExPfact
-=====================================
-Runs multiple ExPfact stages with progressively decreasing harmonic penalty,
-chaining the average.pfact from each stage as the warm start for the next.
-The final stage always uses harm=0 (pure data fit).
+Regularization Annealing for exPfact
+
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Runs multiple exPfact.py stages with progressively decreasing
+    harmonic penalty, chaining the average.pfact from each stage as the
+    warm start for the next. The final stage always uses harm=0 (pure
+    data fit). Supports both legacy (.dexp/.ass) and DynamX input, and
+    optional back-exchange correction.
 
 Usage:
     python regularizationAnnealing.py --config /path/to/config.json
@@ -49,6 +56,14 @@ Config JSON keys:
         rand  (int)        Random search steps (only for stage 1, std=null)
         rep   (int)        Number of replicates
         top   (float)      Top % of replicates kept for averaging
+
+Inputs:
+    --config: path to a JSON config file (keys documented above).
+
+Outputs:
+    base_dir/stage<N>/ directories, each containing the exPfact.py
+    output for that stage (including average.pfact used as the warm
+    start for the next stage).
 """
 
 import argparse

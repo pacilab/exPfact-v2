@@ -2,24 +2,32 @@
 """
 ExPfact Results Comparison Script
 
-This script compares ExPfact optimization results against ground truth data.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Features:
-- Compare ground truth ln(P) values vs average.pfact or best run from all.sp
-- Compare ground truth Dexp vs best Dpred (identified from diff.list leaderboard)
-- Support for multiple result folders for batch comparison
-- High-quality visualization:
-  * ln(P) comparison: PNG at 600 DPI with large markers and bold fonts
-  * Deuterium uptake curves: Multi-page PDF at 300 DPI (ALL peptides, 5 per row)
-  * Scatter plots: PNG at 600 DPI with enhanced clarity
-- Detailed metrics (MAE, RMSE, R², Pearson Correlation, Spearman Correlation) for each comparison
+Description:
+    Compares ExPfact optimization results against ground truth data: ln(P)
+    values vs average.pfact (or the best run from all.sp), and ground
+    truth Dexp vs the best Dpred (identified from the diff.list
+    leaderboard). Supports multiple result folders for batch comparison
+    and reports MAE, RMSE, R^2, Pearson and Spearman correlation for each
+    comparison.
+
+Inputs:
+    --lnp_true   ground-truth .pfact file (optional)
+    --dexp       ground-truth deuterium uptake file (optional)
+    --folders    one or more result folders to compare
+
+Outputs:
+    ln(P) comparison PNG (600 DPI), deuterium uptake curves as a
+    multi-page PDF (300 DPI, all peptides, 5 per row), scatter plot PNGs
+    (600 DPI), and printed/logged comparison metrics.
 
 Usage:
     python compare_results.py --lnp_true <file> --folders <folder1> [folder2 ...]
     python compare_results.py --dexp <file> --folders <folder1> [folder2 ...]
     python compare_results.py --lnp_true <file> --dexp <file> --folders <folder1> [folder2 ...]
-
-Copyright (C) 2025 Mahmoud Shalash
 """
 
 import argparse

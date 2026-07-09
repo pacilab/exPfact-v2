@@ -1,17 +1,26 @@
 """
 DynamX Cluster to State Format Converter
------------------------------------------
 
-This script converts a DynamX cluster CSV file (replicate-level data) to
-a state format file (aggregated per-protein, per-peptide, per-timepoint data).
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-State format contains:
-- Mean values across replicates and charge states
-- Standard deviations for statistical analysis
-- Deuterium uptake calculated relative to time 0
+Description:
+    Converts a DynamX cluster CSV file (replicate-level data) to a state
+    format file (aggregated per-protein, per-peptide, per-timepoint data).
+    The resulting state format contains mean values across replicates and
+    charge states, standard deviations for statistical analysis, and
+    deuterium uptake calculated relative to time 0.
 
+Inputs:
+    input_file        DynamX cluster CSV file (positional argument)
+    -o/--output_file   optional output path (default: <input>_state.csv)
+    input/output time units (sec, min, hr)
 
-Author: Mahmoud Shalash
+Outputs:
+    A state-format CSV file with columns such as Protein, Start, End,
+    Sequence, State, Exposure, Center, Center SD, Uptake, Uptake SD, RT,
+    RT SD, Replicate_count; a conversion summary printed to stdout.
 """
 
 import argparse

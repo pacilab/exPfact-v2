@@ -1,10 +1,18 @@
 """
 Isotopic Envelope Analysis Tool (ExPfact Module)
-================================================
 
-Modes:
-- Prediction mode (`p`): Generate theoretical isotopic envelopes from protection factors
-- Comparison mode (`c`): Apply back-exchange correction and compare experimental data
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Predicts theoretical isotopic envelopes from protection factors, or
+    applies back-exchange correction and compares predicted envelopes
+    against experimental data. Two modes are supported:
+      - Prediction mode (`p`): generate theoretical isotopic envelopes
+        from protection factors.
+      - Comparison mode (`c`): apply back-exchange correction and
+        compare against experimental isotopic envelopes.
 
 Usage:
     Mode `p`:
@@ -18,7 +26,17 @@ Usage:
                --pH_quench <quench_pH> --pfact <lnP_file> --times <times_file>
                --pep <peptide_index> --z <charge_state> --prefix <exp_prefix>
 
-Author: E. Paci group (GPL-2.0), Upgraded by Mahmoud Shalash
+Inputs:
+    Peptide assignments (.ass), sequence (.seq), labeling/quench
+    temperature and pH, protection factors (.pfact), exposure times
+    file, peptide index and charge state, and (for comparison mode)
+    experimental envelope text files at <prefix>.<exp_idx>.txt.
+
+Outputs:
+    Predicted isotopic envelope files under <prefix>/, and, in
+    comparison mode, corrected envelopes (.corr), intermediate isotopic
+    distributions (.isot), and per-timepoint R² comparison results
+    (tau.<pep>.<exp_idx>.res).
 """
 
 import os

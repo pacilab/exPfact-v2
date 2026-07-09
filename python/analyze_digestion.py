@@ -1,9 +1,24 @@
 """
-analyze_digestion.py
+Proteolytic Digestion Analyzer
 
-Backend script to analyze and compare proteolytic digestion efficiency.
-This script calculates metrics for one or more peptide lists against a master
-protein sequence and returns the results as a JSON object.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Backend script to analyze and compare proteolytic digestion efficiency.
+    Computes sequence coverage, redundancy, peptide length distribution,
+    and cleavage-site amino acid preferences for one or more peptide lists
+    against a master protein sequence.
+
+Inputs:
+    --sequence  master protein sequence file (.seq or .fasta)
+    --peptides  one or more peptide assignment files (.ass)
+
+Outputs:
+    A single JSON object printed to stdout, keyed by peptide-file basename,
+    containing coverage data, redundancy data, length distribution,
+    cleavage preferences/counts, and summary statistics.
 """
 
 import argparse

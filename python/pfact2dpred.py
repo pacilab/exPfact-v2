@@ -1,13 +1,34 @@
 """
 Protection Factor to Deuterium Uptake Prediction
-------------------------------------------------
 
-This script calculates the predicted deuterium uptake (Dpred) using protection factors (Pfactors)
-and intrinsic exchange rates (kint). Supports multiple replicates and noise injection.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Copyright (C) 2019-2020 Emanuele Paci group.
-Code upgraded by Mahmoud Shalash
-Licensed under GPL-2.0
+Description:
+    Calculates predicted deuterium uptake (Dpred) from protection
+    factors (ln P) and intrinsic exchange rates (kint/kback), for each
+    peptide at each labeling time point. Supports generating multiple
+    noisy replicates, absolute vs. normalized (0-1) output, and optional
+    back-exchange correction via a per-peptide effective back-exchange
+    time (.tau file).
+
+Inputs:
+    --ass: peptide assignment file.
+    --pfact: protection factor (.pfact) file.
+    --times: labeling time points file.
+    --temp/--pH: labeling temperature (K) and pH.
+    --seq: protein sequence file.
+    --nrep/--eps: number of replicates and Gaussian noise std.
+    --n-term-exclude: N-terminal residues excluded per peptide.
+    --absolute: output absolute (Da) instead of normalized uptake.
+    --tau: optional per-peptide back-exchange time file.
+    --quench-ph/--quench-temp: quench conditions for kback.
+
+Outputs:
+    <out>.Dpred file(s) - predicted deuterium uptake per peptide/time
+    point (one per replicate), plus a combined-replicates file when
+    nrep > 1.
 """
 
 import os

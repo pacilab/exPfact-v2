@@ -1,10 +1,24 @@
 """
 ExPfact Suite GUI - Utilities Tab
 
-This module defines the user interface for the 'Utilities' tab.
-This tab is a container for various helper scripts and analysis tools,
-organized into a nested QTabWidget. Tools include DynamX file processing,
-cross-validation, descriptive statistics, clustering, and dataset generation.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the user interface for the 'Utilities' tab. This tab is a
+    container for various helper scripts and analysis tools, organized into
+    a nested QTabWidget. Tools include DynamX file processing,
+    cross-validation, descriptive statistics, clustering, and dataset
+    generation.
+
+Inputs:
+    User-selected input files and per-tool parameters entered in the nested
+    sub-tabs' forms.
+
+Outputs:
+    Launches the corresponding python/ helper scripts as subprocesses via
+    the main window's _run_script().
 """
 import os
 from PyQt6.QtWidgets import (

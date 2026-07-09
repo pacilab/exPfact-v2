@@ -1,17 +1,38 @@
 """
-MD2Pfact
+MD2Pfact - Protection Factors from a Molecular Dynamics Trajectory
 
-Calculate protection factors from a Molecular Dynamics trajectory using the
-Best-Vendruscolo model:
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-    < ln(P) > = beta_c * < N_c > + beta_h * < N_h >
+Description:
+    Calculates per-residue protection factors from a Molecular Dynamics
+    trajectory using the Best-Vendruscolo model:
 
-N_c: heavy atom contacts
-N_h: hydrogen bonds
+        < ln(P) > = beta_c * < N_c > + beta_h * < N_h >
+
+    where N_c is the number of heavy atom contacts and N_h is the number
+    of hydrogen bonds around each backbone amide, averaged over
+    trajectory frames.
 
 Usage:
     python MD2Pfact.py --pdb input.pdb --dcd input.dcd --out output_folder
                        [--bc beta_c --bh beta_h --step step --no-plot]
+
+Inputs:
+    --pdb: input PDB topology file.
+    --dcd: input DCD trajectory file.
+    --out: output filename prefix.
+    --step: trajectory frame stride (default 100).
+    --bc/--bh: heavy-contact/hydrogen-bond coefficients (defaults 0.35/2.00).
+    --no-plot: suppress the summary plot.
+    --json-output: emit results as JSON for GUI integration.
+
+Outputs:
+    <PDB>.seq            - derived protein sequence
+    <out>_all.txt         - per-frame protection factors
+    <out>_avg.txt         - per-residue mean and std protection factors
+    Optional matplotlib plot of average ln(P) per residue.
 """
 
 import os

@@ -1,16 +1,25 @@
 """
-Physical and empirical constants for modeling HDX intrinsic rates
-in protonated conditions (H₂O), based on experimental work from Bai et al. (1993).
+HDX Intrinsic Rate Constants (H/D, Protonated Conditions)
 
-This module defines:
-- Amino acid-dependent intrinsic rate coefficients (`para`)
-- Terminal modifications (N-term and C-term)
-- Exchange rate constants (ka, kb, kw)
-- Activation energies for temperature scaling
-- pKa shifts for side chains (His, Asp, Glu)
-- Functions to compute D⁺/OD⁻ concentration and temperature correction factors
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Refactored from original code by E. Paci group (GPL-2.0).
+Description:
+    Physical and empirical constants for modeling HDX intrinsic rates in
+    protonated conditions (H2O), based on experimental work from Bai et al.
+    (1993). Defines amino acid-dependent intrinsic rate coefficients
+    (`para`), terminal modifications (N-term and C-term), exchange rate
+    constants (ka, kb, kw), activation energies for temperature scaling,
+    pKa shifts for side chains (His, Asp, Glu), and helper functions to
+    compute D+/OD- concentration and temperature correction factors.
+
+Inputs:
+    None (constants module; consumed by kint-calculation code elsewhere in
+    the suite).
+
+Outputs:
+    None (defines module-level constants and helper functions only).
 """
 
 from math import exp, log10

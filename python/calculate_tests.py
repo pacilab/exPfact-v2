@@ -1,17 +1,23 @@
 """
-Copyright (C) 2019-2020 Emanuele Paci, Simon P. Skinner, Michele Stofella
+ExPfact Core Calculation Unit Tests
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of version 2 of the GNU General Public License as published
-by the Free Software Foundation.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+Description:
+    Pytest unit tests for the functions in calculate.py, covering the
+    weighted residual-mean-square cost calculation and the random-search
+    initialization/optimization routines against manually verified
+    reference values.
 
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
+Inputs:
+    None from the command line; test parameters (predicted/experimental
+    uptake arrays, kint, assignments, seeds, etc.) are defined inline via
+    pytest.mark.parametrize.
+
+Outputs:
+    Pytest pass/fail results; no files are written.
 """
 
 import pytest

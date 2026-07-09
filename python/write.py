@@ -1,13 +1,24 @@
 """
-Write Utility Functions for ExPfact Outputs
--------------------------------------------
+Write Utility Functions for exPfact Outputs
 
-Handles output of protection factors, predicted deuterium uptake,
-cost differences, and pooled replicates for HDX-MS data analysis.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Copyright (C) 2019-2020 Emanuele Paci, Simon P. Skinner, Michele Stofella
-Upgraded by Mahmoud Shalash
-Licensed under GPL-2.0
+Description:
+    Handles writing of exPfact output files: protection factors,
+    per-peptide effective back-exchange times, back-exchange percentage
+    diagnostics, predicted deuterium uptake, and pooled/combined
+    replicate results for HDX-MS data analysis.
+
+Inputs:
+    Numpy arrays/values computed elsewhere in the exPfact suite (ln P,
+    tau, kback, dpred, assignments, timepoints), plus an output
+    filename prefix.
+
+Outputs:
+    .pfact, .tau, .bx_pct.csv, .Dpred, and combined-replicate files,
+    depending on which write_* function is called.
 """
 
 import numpy as np

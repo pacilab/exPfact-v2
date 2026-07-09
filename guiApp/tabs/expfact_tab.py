@@ -1,10 +1,24 @@
 """
 ExPfact Suite GUI - ExPfact Fitting Tab
 
-This module defines the user interface and logic for the 'ExPfact Fitting' tab.
-It allows users to set up and run the main exPfact.py script by providing
-input files, setting general parameters, and configuring the optimization backend
-(Scipy or PyTorch).
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the user interface and logic for the 'ExPfact Fitting' tab. It
+    allows users to set up and run the main exPfact.py script by providing
+    input files, setting general parameters, and configuring the
+    optimization backend (Scipy or PyTorch).
+
+Inputs:
+    User-selected input files (.dexp, .ass, .seq, .kint, etc.) and fitting
+    parameters entered in the tab's forms.
+
+Outputs:
+    Launches python/exPfact.py as a subprocess via the main window's
+    _run_script(), and displays/edits deuterium uptake (dexp) data in a
+    spreadsheet-like dialog.
 """
 import os
 import json

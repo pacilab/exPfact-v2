@@ -1,10 +1,25 @@
 """
 ExPfact Suite GUI - MD to Pfact Tab
 
-This module defines the user interface for the 'MD to Pfact' tab. It allows
-users to calculate protection factors from Molecular Dynamics (MD) trajectories.
-The tab includes input fields for PDB and DCD files, parameter controls, and an
-embedded Matplotlib canvas to visualize the calculated <ln(P)> values per residue.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the user interface for the 'MD to Pfact' tab. It allows users to
+    calculate protection factors from Molecular Dynamics (MD) trajectories.
+    The tab includes input fields for PDB and DCD files, parameter controls,
+    and an embedded Matplotlib canvas to visualize the calculated <ln(P)>
+    values per residue.
+
+Inputs:
+    PDB/DCD trajectory file paths and calculation parameters (beta_c,
+    beta_h, etc.) entered in the tab's forms.
+
+Outputs:
+    Launches the corresponding python/ script as a subprocess via the main
+    window's _run_script(), and renders the resulting per-residue <ln(P)>
+    values on an embedded MplCanvas.
 """
 import numpy as np
 from PyQt6.QtWidgets import (

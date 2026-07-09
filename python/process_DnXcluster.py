@@ -1,16 +1,30 @@
 """
 DynamX Cluster File to exPfact Format Converter
------------------------------------------------
 
-This script processes a DynamX cluster CSV file and generates:
-  - An assignment file (.ass) representing peptide coverage
-  - A normalized uptake file (.dexp) compatible with exPfact
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Normalization options:
-  1. Theoretical maximum uptake (uses MaxUptake column × D2O %)
-  2. Fully deuterated sample as a reference (last timepoint per peptide)
+Description:
+    Processes a DynamX cluster-export CSV file and generates the
+    peptide assignment (.ass) and normalized fractional uptake (.dexp)
+    files needed by exPfact, for every state found in the input file.
 
-Author: Original by E. Paci group, upgraded by Mahmoud Shalash
+    Normalization options:
+      1. Theoretical maximum uptake (MaxUptake column x D2O%)
+      2. Fully deuterated sample as reference (last timepoint per peptide)
+      3. No normalization (raw uptake in Daltons; not exPfact-compatible)
+
+Inputs:
+    infile (positional): DynamX cluster CSV export.
+    --norm_method: "1", "2", or "3" (see above).
+    --d2o_perc: D2O percentage, required for norm_method=1.
+    --input_time_unit/--output_time_unit: time units (sec/min/hr) for
+        the input CSV and the generated .dexp file.
+
+Outputs:
+    <state>.ass  - peptide assignment file, per state.
+    <state>.dexp - normalized (or raw) uptake file, per state.
 """
 
 import argparse

@@ -1,11 +1,26 @@
 """
-Isotopic envelope utilities for HDX-MS data analysis.
+Isotopic Envelope Utility Functions for HDX-MS
 
-Provides functions to calculate deuterium uptake, isotopic envelope predictions,
-and evaluate back-exchange kinetics from protection factor and kint values.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Original Authors: E. Paci group (GPL-2.0)
-Updated by Mahmoud Shalash
+Description:
+    Helper functions used by isotopic_envelope.py to predict and compare
+    isotopic envelopes. Provides deuterium uptake/back-exchange kinetics
+    for individual residues and whole peptides, combinatorial probability
+    calculations for isotopic envelope generation, and convolution of a
+    starting (natural abundance) envelope with the forward or back
+    exchange distribution over time.
+
+Inputs:
+    Protection factors (ln P), intrinsic exchange rates (kint/kback),
+    labeling/back-exchange times, and an initial isotopic distribution
+    (fr0), supplied by the calling script.
+
+Outputs:
+    Return values only (uptake fractions, envelope probability arrays,
+    convolved envelopes) — this module performs no file I/O itself.
 """
 
 import pandas as pd

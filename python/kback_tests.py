@@ -1,17 +1,23 @@
 """
-Copyright (C) 2019-2020 Emanuele Paci, Simon P. Skinner, Michele Stofella
+Unit Tests for kback.py (Intrinsic Back-Exchange Rates)
 
-This program is free software: you can redistribute it and/or modify
-it under the terms of version 2 of the GNU General Public License as published
-by the Free Software Foundation.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-This program is distributed in the hope that it will be useful,
-but WITHOUT ANY WARRANTY; without even the implied warranty of
-MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
-GNU General Public License for more details.
+Description:
+    Pytest suite validating the intrinsic back-exchange rate
+    calculations in kback.py. Checks per-residue and per-peptide rates
+    against reference values from the Englander group spreadsheet,
+    correct handling of prolines, and correct placement of N-/C-terminal
+    corrections within a peptide.
 
-You should have received a copy of the GNU General Public License
-along with this program.  If not, see <https://www.gnu.org/licenses/>.
+Inputs:
+    None from the command line; test cases are parametrized inline with
+    hard-coded sequences and expected rate values.
+
+Outputs:
+    Pytest assertions/results (pass/fail); no files written.
 """
 
 import pytest

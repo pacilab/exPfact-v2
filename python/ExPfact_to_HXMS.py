@@ -1,4 +1,31 @@
 #!/usr/bin/env python3
+"""
+ExPfact to HX/MS Format Converter
+
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Converts ExPfact input/output files (.ass, .dexp, .seq, plus optional
+    .envelope and metadata) back to peptide-major HX/MS format. Converts
+    fractional uptake (0-1, ExPfact convention) to absolute deuteron
+    counts (HXMS convention) and excludes the first N-terminal residue of
+    each peptide, per standard HDX-MS practice.
+
+Inputs:
+    --ass         .ass file (index, start, end, [sequence])
+    --dexp        .dexp file (time + per-peptide uptake columns)
+    --seq         .seq file (protein sequence)
+    --meta        metadata .txt (keys like PROTEIN_NAME, TEMPERATURE(K), etc.)
+    --envelope    optional .envelope file (tab-separated, same shape as .dexp)
+    -o/--output   output .hxms path (default: <ass basename>.hxms)
+    --inf-token, --time-format  formatting options for infinite/scientific times
+
+Outputs:
+    A single .hxms file in peptide-major HX/MS format.
+"""
+
 import os
 import argparse
 import math

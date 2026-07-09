@@ -1,12 +1,26 @@
 """
-Descriptive statistics tool for protection factor fitting results in exPfact.
+ExPfact Descriptive Statistics
 
-This script:
-- Selects the top X% best-scoring solutions (based on .diff files)
-- Aggregates their ln(P) profiles
-- Computes average, median, min/max protection factors across all residues
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
 
-Author: E. Paci group (GPL-2.0), re-written by Mahmoud Shalash
+Description:
+    Descriptive statistics tool for protection factor fitting results.
+    Selects the top X% best-scoring solutions (ranked by average cost in
+    their .diff files), aggregates their ln(P) profiles from all.sp, and
+    computes average/std, median, and min/max protection factors across
+    all residues.
+
+Inputs:
+    --res   prefix of result files to analyze (e.g., 'out' for out1.diff,
+            out1.pfact, etc.)
+    --top   percentage (0-100) of best solutions to include (default: 50)
+
+Outputs:
+    diff.list (ranked solution list), all.sp (protection factors of the
+    top solutions), average.pfact (mean +/- std), median.pfact, and
+    minmax.pfact.
 """
 
 import os

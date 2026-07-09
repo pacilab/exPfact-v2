@@ -1,3 +1,34 @@
+"""
+HXMS File to exPfact Format Converter
+
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Parses an HXMS-format deuterium uptake file (METADATA/PTM/TITLE_TP
+    table) and converts it into the file formats used by exPfact: a
+    protein sequence file, a metadata summary, a peptide assignment
+    file, and a normalized (0-1) fractional uptake file. Uptake can be
+    normalized against the theoretical number of exchangeable amides or
+    against the empirical uptake at the final labeling timepoint.
+
+Inputs:
+    hxms_file (positional): path to the input HXMS file.
+    output_prefix (positional): prefix used for all generated output files.
+    --coverage-threshold: minimum peptide coverage fraction to keep (default 0.00).
+    --n-term-exclude: number of N-terminal residues excluded from each
+        peptide when counting exchangeable amides (default 1).
+    --norm-method: "theoretical" or "empirical" normalization strategy.
+
+Outputs:
+    <output_prefix>.seq         - protein sequence
+    <output_prefix>_meta.txt    - experiment metadata (protein/state/T/pH/D2O%)
+    <output_prefix>.ass         - peptide assignment file
+    <output_prefix>.dexp        - normalized fractional uptake file
+    <output_prefix>.envelope    - isotopic envelope data (when available)
+"""
+
 import os
 import argparse
 import collections

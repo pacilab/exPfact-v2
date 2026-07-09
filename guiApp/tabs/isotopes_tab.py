@@ -1,11 +1,23 @@
 """
 ExPfact Suite GUI - Isotopic Envelopes Tab
 
-This module defines the user interface for the 'Isotopic Envelopes' tab.
-It provides controls for two related scripts:
-1. Hisotope.py: For calculating the fully protonated isotopic envelope.
-2. isotopic_envelope.py: For predicting or comparing time-dependent
-   isotopic envelopes.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the user interface for the 'Isotopic Envelopes' tab. It provides
+    controls for two related scripts:
+    1. Hisotope.py: For calculating the fully protonated isotopic envelope.
+    2. isotopic_envelope.py: For predicting or comparing time-dependent
+       isotopic envelopes.
+
+Inputs:
+    Sequence, charge state, and other parameters entered in the tab's forms.
+
+Outputs:
+    Launches the corresponding python/ script as a subprocess via the main
+    window's _run_script().
 """
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLineEdit,

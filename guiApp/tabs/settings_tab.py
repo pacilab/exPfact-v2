@@ -1,9 +1,21 @@
 """
 ExPfact Suite GUI - Settings Tab
 
-This module defines the user interface for the 'Settings' tab.
-It allows users to configure global application settings such as
-output directories, optimization bounds, and default parameters.
+Part of the exPfact suite. Developed by PACI Lab.
+Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
+LICENSE file at the project root for the full license text.
+
+Description:
+    Defines the user interface for the 'Settings' tab. It allows users to
+    configure global application settings such as output directories,
+    optimization bounds, and default parameters.
+
+Inputs:
+    User-entered settings values (paths, bounds, defaults) in the tab's forms.
+
+Outputs:
+    Persists settings via the settings_manager singleton (writes
+    config/settings.json) and emits settingsChanged to notify other tabs.
 """
 
 import os
