@@ -653,7 +653,7 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
     backend = opt.get("Backend", "scipy")
     use_torch = (backend == "pytorch")
 
-    method = "trust-constr"
+    method = "L-BFGS-B"
     tolerance = 1e-8
     torch_opts = {}
 
@@ -679,7 +679,7 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
                     except ValueError:
                         torch_opts[dict_key] = val
     else:
-        method = opt.get("Method", "trust-constr")
+        method = opt.get("Method", "L-BFGS-B")
         tolerance = float(opt.get("Tolerance", "1e-8"))
 
     # --- BOUNDS ---

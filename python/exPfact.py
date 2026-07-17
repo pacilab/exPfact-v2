@@ -233,7 +233,7 @@ def run_bx(base_dir, dexp, assignments, pfact, random_steps, time_points,
 
 def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
-        seq, res1, resn, method='trust-constr', n_term_exclude=1,
+        seq, res1, resn, method='L-BFGS-B', n_term_exclude=1,
         perturb_std=None, perturb_dist='normal', lower_bound=None, upper_bound=None,
         rep_num=1, seed=None, kint_reference="PDLA"):
     # Set random seeds at the start for reproducibility
@@ -303,7 +303,7 @@ def main(argv):
     parser.add_argument("--seq")
     parser.add_argument("--rep")
     parser.add_argument("--ncores")
-    parser.add_argument("--method", type=str, default="trust-constr", help="Scipy optimizer method (trust-constr, L-BFGS-B, Powell, etc.)")
+    parser.add_argument("--method", type=str, default="L-BFGS-B", help="Scipy optimizer method (trust-constr, L-BFGS-B, Powell, etc.)")
     parser.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default=1)")
     parser.add_argument("--perturb-std", type=float, default=None, help="Standard deviation for perturbing initial pfact values (requires --pfact)")
     parser.add_argument("--perturb-dist", type=str, choices=["normal", "uniform"], default="normal", help="Distribution for perturbation: 'normal' (Gaussian) or 'uniform' (default=normal)")
@@ -398,7 +398,7 @@ def main(argv):
             _anneal_pipeline(_full_cfg)
             return
 
-        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "trust-constr", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, "interpolate": opts.interpolate, "kinetic_fill": opts.kinetic_fill,
+        config = { "base": opts.base or os.getcwd(), "assignments": opts.ass, "temperature": float(opts.temp) if opts.temp else None, "pH": float(opts.pH) if opts.pH else None, "pfact": opts.pfact, "output": opts.out, "random_search_steps": int(opts.rand) if opts.rand else 0, "tolerance": float(opts.tol) if opts.tol else 1e-8, "harmonic_factor": float(opts.harm) if opts.harm else 0.0, "n_rep": int(opts.rep) if opts.rep else 1, "n_cores": int(opts.ncores) if opts.ncores else 1, "method": opts.method if opts.method else "L-BFGS-B", "n_term_exclude": int(opts.n_term_exclude) if hasattr(opts, 'n_term_exclude') else 1, "perturb_std": opts.perturb_std, "perturb_dist": opts.perturb_dist, "lower_bound": opts.lower_bound, "upper_bound": opts.upper_bound, "exclude": opts.exclude, "interpolate": opts.interpolate, "kinetic_fill": opts.kinetic_fill,
                    "bx_correct": bool(opts.bx_correct),
                    "bx_mode": opts.bx_mode,
                    "quench_pH": float(opts.quench_ph),
@@ -656,7 +656,7 @@ def main(argv):
         random_search_steps=config.get("random_search_steps", 0),
         perturb_std=config.get("perturb_std"),
         perturb_dist=config.get("perturb_dist", "normal"),
-        method=config.get("method", "trust-constr"),
+        method=config.get("method", "L-BFGS-B"),
         tolerance=config.get("tolerance", 1e-8),
         lower_bound=config.get("lower_bound"),
         upper_bound=config.get("upper_bound"),
@@ -710,7 +710,7 @@ def main(argv):
                 out_name, config.get("tolerance"), config.get("weights"), config.get("pH"),
                 config.get("temperature"), config.get("sequence"), config.get("res1"),
                 config.get("resn"),
-                config.get("method", "trust-constr"), config.get("n_term_exclude", 1),
+                config.get("method", "L-BFGS-B"), config.get("n_term_exclude", 1),
                 config.get("perturb_std"), config.get("perturb_dist", "normal"),
                 config.get("lower_bound"), config.get("upper_bound"),
                 i, random.randint(0, 2**31 - 1),
