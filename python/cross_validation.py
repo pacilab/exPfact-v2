@@ -88,8 +88,6 @@ def loo_crossval(
             seq=seq,
             res1=res1,
             resn=resn,
-            use_torch=False,
-            torch_opts={}
         )
 
         pfact = read_pfact(out_file + ".pfact")
