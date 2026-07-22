@@ -650,6 +650,25 @@ class ExpfactTab(QWidget):
         hb_seq.addWidget(browse_seq_btn)
         form.addRow("Sequence File (--seq):", hb_seq)
 
+        # --- Optional fit weights (always visible, needed in both modes) ---
+        self.expfact_weights_cb = QCheckBox("Enable Fit Weights File")
+        self.expfact_weights_edit = QLineEdit()
+        self.expfact_weights_edit.setEnabled(False)
+        self.expfact_weights_edit.setToolTip(
+            "Optional. A file in .dexp format (same shape as the uptake data) "
+            "giving a per-peptide/timepoint weight for the fit."
+        )
+        weights_browse_btn = QPushButton("Browse...")
+        weights_browse_btn.setEnabled(False)
+        self.expfact_weights_cb.toggled.connect(self.expfact_weights_edit.setEnabled)
+        self.expfact_weights_cb.toggled.connect(weights_browse_btn.setEnabled)
+        weights_browse_btn.clicked.connect(lambda: self.main_window._browse_file(self.expfact_weights_edit, "Weights File"))
+        hb_weights = QHBoxLayout()
+        hb_weights.setContentsMargins(0, 0, 0, 0)
+        hb_weights.addWidget(self.expfact_weights_edit)
+        hb_weights.addWidget(weights_browse_btn)
+        form.addRow(self.expfact_weights_cb, hb_weights)
+
         # Align label columns across nested form layouts for a clean, professional UI
         max_label_width = 180
         for lay in [form, legacy_form, dyn_form]:
@@ -1321,15 +1340,6 @@ class ExpfactTab(QWidget):
 
         self._populate_from_config(config)
 
-        # Notify user about fields not represented in the GUI
-        if config.get("weights_file"):
-            QMessageBox.information(
-                self, "Note",
-                f"The settings file references a weights file:\n"
-                f"{config['weights_file']}\n\n"
-                "This field is not part of the GUI form and was skipped."
-            )
-
     def _populate_from_config(self, config):
         """Populate all form widgets from a config dict returned by read_fitting_settings()."""
         # --- Input files (DynamX vs legacy .dexp+.ass) ---
@@ -1359,6 +1369,11 @@ class ExpfactTab(QWidget):
             self.expfact_ass_edit.setText(config["assignments"])
         if config.get("sequence_file"):
             self.expfact_seq_edit.setText(config["sequence_file"])
+
+        weights_file = config.get("weights_file")
+        self.expfact_weights_cb.setChecked(bool(weights_file))
+        if weights_file:
+            self.expfact_weights_edit.setText(weights_file)
 
         # --- General settings ---
         if config.get("output"):
@@ -1534,6 +1549,9 @@ class ExpfactTab(QWidget):
 
         if self.expfact_rand_cb.isChecked():
             args.extend(["--rand", str(self.expfact_rand_spin.value())])
+
+        if self.expfact_weights_cb.isChecked() and self.expfact_weights_edit.text().strip():
+            args.extend(["--weights", self.expfact_weights_edit.text().strip()])
 
         # Add excluded peptides if any
         if self.excluded_peptide_indices:
