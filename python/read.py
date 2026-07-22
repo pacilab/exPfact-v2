@@ -930,13 +930,10 @@ def read_dynamix(
                     dt = float(((data_t["Dt"] - control) / (max_uptake - control)).mean())
                 else:
                     dt = float(data_t["Dt"].mean()) - control
-            else:
-                dt = np.nan
 
-            if norm_method in ("1", "2"):
-                dexp_arr[i, j] = min(max(dt, 0.0), 1.0) if not np.isnan(dt) else 0.0
+                dexp_arr[i, j] = min(max(dt, 0.0), 1.0) if norm_method in ("1", "2") else dt
             else:
-                dexp_arr[i, j] = dt if not np.isnan(dt) else 0.0
+                dexp_arr[i, j] = np.nan
 
     assignments_arr = np.array(
         [[i + 1, start, end] for i, (start, end) in enumerate(peptides)],

@@ -190,7 +190,7 @@ def convert_state_to_expfact(input_file, norm_method, d2o_perc=None,
 
                     if norm_method == "3":
                         # No normalization: use raw uptake in Daltons
-                        output_value = uptake if not pd.isna(uptake) else 0.0
+                        output_value = uptake
                     else:
                         # Methods 1 and 2: normalize and clamp to [0, 1]
                         normalized = uptake / max_ref
@@ -198,7 +198,7 @@ def convert_state_to_expfact(input_file, norm_method, d2o_perc=None,
                 else:
                     print(f"  Warning: Missing time {t} {input_time_unit} "
                           f"for peptide {sequences[i-1]} in {state}")
-                    output_value = 0.0
+                    output_value = np.nan
 
                 dexp[i][j] = output_value
 
