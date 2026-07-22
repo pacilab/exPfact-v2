@@ -24,7 +24,7 @@ Config JSON keys:
     pH              (float) pH value
     method          (str)  Optimizer: L-BFGS-B | Powell | trust-constr
     lower_bound     (float) Lower ln(P) bound (default 1e-5)
-    upper_bound     (float) Upper ln(P) bound (default 16.0)
+    upper_bound     (float) Upper ln(P) bound (default 20.0)
     ncores          (int)  CPU cores for parallel replicates
     n_term_exclude  (int)  N-terminal residues to exclude (1 or 2)
     tol             (float) Optimizer tolerance
@@ -101,7 +101,7 @@ def _build_expfact_cmd(config: dict, stage: dict, stage_idx: int,
         "--n-term-exclude", str(config.get("n_term_exclude", 1)),
         "--tol",            str(config.get("tol", 1e-8)),
         "--lower-bound",    str(config.get("lower_bound", 1e-5)),
-        "--upper-bound",    str(config.get("upper_bound", 16.0)),
+        "--upper-bound",    str(config.get("upper_bound", 20.0)),
         "--method",         config.get("method", "L-BFGS-B"),
     ]
 

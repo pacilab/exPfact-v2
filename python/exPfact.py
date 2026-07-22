@@ -308,7 +308,7 @@ def main(argv):
     parser.add_argument("--perturb-std", type=float, default=None, help="Standard deviation for perturbing initial pfact values (requires --pfact)")
     parser.add_argument("--perturb-dist", type=str, choices=["normal", "uniform"], default="normal", help="Distribution for perturbation: 'normal' (Gaussian) or 'uniform' (default=normal)")
     parser.add_argument("--lower-bound", type=float, default=None, help="Lower bound for ln(P) (default: 1e-5)")
-    parser.add_argument("--upper-bound", type=float, default=None, help="Upper bound for ln(P) (default: 16.0)")
+    parser.add_argument("--upper-bound", type=float, default=None, help="Upper bound for ln(P) (default: 20.0)")
     parser.add_argument("--exclude", type=str, default=None, help="Comma-separated list of 1-based peptide indices to exclude (e.g., '1,5,12')")
     parser.add_argument("--interpolate", action="store_true", help="Fill missing (NaN) dexp values using PCHIP interpolation before fitting")
     parser.add_argument("--kinetic-fill", action="store_true", help="Fill missing (NaN) dexp values using a 1-phase HDX kinetic fit before fitting")

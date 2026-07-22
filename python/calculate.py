@@ -32,7 +32,7 @@ from calc_dpred import calculate_dpred, calculate_dpred_bx, compute_max_uptake_b
 
 # Global constants for protection factor bounds
 PFACT_LOWER_BOUND = 1e-5
-PFACT_UPPER_BOUND = 16.0
+PFACT_UPPER_BOUND = 20.0
 
 # BX (tau) bounds, in hours
 TAU_LOWER_BOUND = 1e-4
