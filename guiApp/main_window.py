@@ -204,6 +204,12 @@ class ExPfactGUI(QMainWindow):
         if file_name:
             line_edit.setText(file_name)
 
+    def _browse_save_file(self, line_edit, caption="Save File", file_filter="All Files (*.*)"):
+        """Opens a save-file dialog and sets the selected path to a line edit."""
+        file_name, _ = QFileDialog.getSaveFileName(self, caption, "", file_filter)
+        if file_name:
+            line_edit.setText(file_name)
+
     def _browse_multiple_files(self, list_widget, caption="Open Files", file_filter="All Files (*.*)"):
         """Opens a file dialog for multiple files and adds them to a list widget."""
         file_names, _ = QFileDialog.getOpenFileNames(self, caption, "", file_filter)
