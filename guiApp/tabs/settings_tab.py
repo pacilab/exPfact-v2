@@ -129,7 +129,7 @@ class SettingsTab(QWidget):
 
     def _create_bounds_group(self):
         """Creates the 'Optimization Bounds' group box."""
-        group = QGroupBox("Protection Factor Bounds")
+        group = QGroupBox("ln(P) Bounds")
         form = QFormLayout(group)
 
         # Lower bound
@@ -138,7 +138,7 @@ class SettingsTab(QWidget):
         self.lower_bound_spin.setRange(1e-10, 1.0)
         self.lower_bound_spin.setSingleStep(1e-5)
         self.lower_bound_spin.setValue(1e-5)
-        form.addRow("Lower Bound:", self.lower_bound_spin)
+        form.addRow("Lower Bound (ln P):", self.lower_bound_spin)
 
         # Upper bound
         self.upper_bound_spin = QDoubleSpinBox()
@@ -146,7 +146,7 @@ class SettingsTab(QWidget):
         self.upper_bound_spin.setRange(1.0, 100.0)
         self.upper_bound_spin.setSingleStep(1.0)
         self.upper_bound_spin.setValue(20.0)
-        form.addRow("Upper Bound:", self.upper_bound_spin)
+        form.addRow("Upper Bound (ln P):", self.upper_bound_spin)
 
         # Info label
         info_label = QLabel(
