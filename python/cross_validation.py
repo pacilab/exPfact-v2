@@ -20,6 +20,19 @@ Inputs:
     --seq    sequence file
     (alternatively, a single JSON configuration file path as sys.argv[1])
 
+    Or, in place of --dexp/--ass:
+    --dynamix         path to a DynamX CSV file
+    --dynamix_format  'cluster' (raw per-charge-state data, Center/z/MHP
+                       columns) or 'state' (already-aggregated, plain
+                       Uptake column). Default 'cluster'.
+    --state           experimental state to use (auto-selected if the CSV
+                       has only one)
+    --norm_method      1=theoretical MaxUptake x D2O%, 2=fully deuterated
+                       reference, 3=no normalization (raw Da)
+    --d2o_perc        D2O% of the labeling buffer (required for norm_method 1)
+    --input_time_unit time unit in the DynamX CSV ('sec', 'min', or 'hr';
+                       default 'min')
+
 Outputs:
     CVtest2.res: one row per lambda with lambda, mean training error, and
     mean test error. Intermediate per-fold .pfact/.Dpred/.diff files are
@@ -27,7 +40,10 @@ Outputs:
 """
 
 from exPfact import run
-from read import read_assignments, read_seq, read_dexp, read_pfact, read_configuration
+from read import (
+    read_assignments, read_seq, read_dexp, read_pfact, read_configuration,
+    read_dynamix, read_dynamix_state, get_dynamix_states,
+)
 from calc_dpred import calculate_dpred
 from kint import calculate_kint_for_sequence
 from logger import log
@@ -136,6 +152,12 @@ if __name__ == '__main__':
     parser.add_argument("--temp", help="Temperature in Kelvin", type=float)
     parser.add_argument("--pH", help="Solution pH. Used as-is (no D2O/pD correction applied internally) -- if your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply it before passing this value.", type=float)
     parser.add_argument("--seq", help="Path to sequence file")
+    parser.add_argument("--dynamix", type=str, default=None, help="Path to DynamX CSV file (replaces --dexp + --ass)")
+    parser.add_argument("--dynamix_format", choices=["cluster", "state"], default="cluster", help="DynamX CSV format: 'cluster' (raw per-charge-state data) or 'state' (already-aggregated Uptake column). Default: cluster")
+    parser.add_argument("--state", type=str, default=None, help="State name to use from DynamX file (required with --dynamix if it contains multiple states)")
+    parser.add_argument("--norm_method", choices=["1", "2", "3"], default=None, help="Normalization method for DynamX: 1=theoretical MaxUptake×D2O%%, 2=fully deuterated reference, 3=no normalization (raw Da)")
+    parser.add_argument("--d2o_perc", type=float, default=None, help="D2O%% of labeling buffer (required for --norm_method 1)")
+    parser.add_argument("--input_time_unit", choices=["sec", "min", "hr"], default="min", help="Time unit in DynamX CSV (default: min)")
 
     dexp: np.ndarray
     time_points: np.ndarray
@@ -159,13 +181,43 @@ if __name__ == '__main__':
     else:
         opts = parser.parse_args()
 
-        # Validate all required CLI arguments
-        if not all([opts.dexp, opts.ass, opts.temp, opts.pH, opts.seq]):
-            log.error("Missing required arguments: --dexp, --ass, --temp, --pH, --seq")
+        if not all([opts.temp, opts.pH, opts.seq]):
+            log.error("Missing required arguments: --temp, --pH, --seq")
             sys.exit(1)
 
-        dexp, time_points = read_dexp(opts.dexp)
-        ass = read_assignments(opts.ass)
+        if opts.dynamix:
+            # --- DynamX mode: parse CSV in-memory, no intermediate files ---
+            if not opts.norm_method:
+                log.error("--norm_method is required when using --dynamix")
+                sys.exit(1)
+            if opts.norm_method == "1" and opts.d2o_perc is None:
+                log.error("--d2o_perc is required when using --norm_method 1")
+                sys.exit(1)
+
+            state = opts.state
+            if not state:
+                available = get_dynamix_states(opts.dynamix)
+                if len(available) == 1:
+                    state = available[0]
+                    log.info(f"DynamX: auto-selected single state '{state}'")
+                else:
+                    log.error(f"--state is required when the DynamX file contains multiple states: {available}")
+                    sys.exit(1)
+
+            reader = read_dynamix_state if opts.dynamix_format == "state" else read_dynamix
+            dexp, time_points, ass, _ = reader(
+                opts.dynamix, state, opts.norm_method,
+                opts.d2o_perc, opts.input_time_unit or "min", "hr",
+            )
+            log.info(f"DynamX mode ({opts.dynamix_format}): loaded state '{state}' from '{opts.dynamix}' "
+                     f"({dexp.shape[0]} peptides, {dexp.shape[1]} timepoints)")
+        elif opts.dexp and opts.ass:
+            dexp, time_points = read_dexp(opts.dexp)
+            ass = read_assignments(opts.ass)
+        else:
+            log.error("Missing required arguments: either --dynamix, or both --dexp and --ass")
+            sys.exit(1)
+
         temp = float(opts.temp)
         pH = float(opts.pH)
         seq = read_seq(opts.seq)

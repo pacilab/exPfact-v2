@@ -941,3 +941,124 @@ def read_dynamix(
     )
 
     return dexp_arr, converted_times, assignments_arr, max_uptake_arr
+
+
+def read_dynamix_state(
+    csv_path: Union[str, Path],
+    state: str,
+    norm_method: str,
+    d2o_perc: float = None,
+    input_time_unit: str = "min",
+    output_time_unit: str = "hr",
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
+    """
+    Parse a DynamX *state*-format CSV file (already-aggregated, mean-uptake
+    data with a plain "Uptake" column) and return dexp, times, and
+    assignments as in-memory arrays -- no intermediate files are written.
+
+    This is the state-format counterpart to read_dynamix(), which parses
+    the raw *cluster*-format CSV instead (Center/z/MHP columns).
+
+    Parameters
+    ----------
+    csv_path : str or Path
+        Path to the DynamX state-format CSV file.
+    state : str
+        State name to extract (must match a value in the 'State' column).
+    norm_method : str
+        Normalization method: '1' = theoretical MaxUptake x D2O%;
+        '2' = empirical maximum (highest observed uptake per peptide);
+        '3' = no normalization (raw Da).
+    d2o_perc : float, optional
+        D2O percentage of the labeling buffer. Required when norm_method='1'.
+    input_time_unit : str
+        Time unit used in the CSV ('sec', 'min', or 'hr'). Default 'min'.
+    output_time_unit : str
+        Time unit for the returned times array ('sec', 'min', or 'hr'). Default 'hr'.
+
+    Returns
+    -------
+    dexp : np.ndarray, shape (n_peptides, n_times)
+        Normalized deuterium uptake matrix. Missing peptide/timepoint
+        combinations are NaN.
+    times : np.ndarray, shape (n_times,)
+        Labeling time points in output_time_unit.
+    assignments : np.ndarray, shape (n_peptides, 3)
+        Assignment matrix [[1-based_idx, start_res, end_res], ...].
+    max_uptake : np.ndarray, shape (n_peptides,)
+        Per-peptide denominator used to normalize (NaN for norm_method 3).
+    """
+    import pandas as pd
+
+    def _convert_time(t: float, from_unit: str, to_unit: str) -> float:
+        to_sec = {"sec": 1.0, "min": 60.0, "hr": 3600.0}
+        from_sec = {"sec": 1.0, "min": 1.0 / 60.0, "hr": 1.0 / 3600.0}
+        return t * to_sec[from_unit] * from_sec[to_unit]
+
+    df = pd.read_csv(csv_path)
+    required_cols = ["Start", "End", "Sequence", "State", "Exposure", "Uptake"]
+    missing_cols = [col for col in required_cols if col not in df.columns]
+    if missing_cols:
+        raise ValueError(f"DynamX state file missing required columns: {missing_cols}")
+
+    data = df[df["State"].astype(str) == str(state)].reset_index(drop=True)
+    if data.empty:
+        available = sorted(set(str(s) for s in df["State"] if pd.notna(s)))
+        raise ValueError(
+            f"State '{state}' not found in DynamX file. "
+            f"Available states: {available}"
+        )
+
+    times_raw = np.sort(data["Exposure"].dropna().unique())
+    converted_times = np.array(
+        [_convert_time(t, input_time_unit, output_time_unit) for t in times_raw],
+        dtype=float,
+    )
+
+    # Collect unique peptides in order of first appearance
+    peptides: List[Tuple[int, int]] = []
+    for i in range(len(data)):
+        pair = (int(data["Start"][i]), int(data["End"][i]))
+        if pair not in peptides:
+            peptides.append(pair)
+
+    dexp_arr = np.zeros((len(peptides), len(times_raw)), dtype=float)
+    max_uptake_arr = np.full(len(peptides), np.nan, dtype=float)
+
+    for i, (start, end) in enumerate(peptides):
+        sub = data[(data["Start"] == start) & (data["End"] == end)]
+
+        if norm_method == "1":
+            if d2o_perc is None:
+                raise ValueError("d2o_perc is required when using norm_method 1")
+            if "MaxUptake" in sub.columns and not pd.isna(sub["MaxUptake"].iloc[0]) and sub["MaxUptake"].iloc[0] != 0:
+                max_ref = (d2o_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
+            else:
+                max_ref = float(sub["Uptake"].max())
+            max_uptake_arr[i] = max_ref
+        elif norm_method == "2":
+            max_ref = float(sub["Uptake"].max())
+            if max_ref == 0 or np.isnan(max_ref):
+                max_ref = 1.0
+            max_uptake_arr[i] = max_ref
+        else:
+            max_ref = None  # method 3: no normalization
+
+        for j, t in enumerate(times_raw):
+            time_data = sub[sub["Exposure"] == t]
+            if time_data.empty:
+                dexp_arr[i, j] = np.nan
+                continue
+
+            uptake = float(time_data["Uptake"].iloc[0])
+            if norm_method == "3":
+                dexp_arr[i, j] = uptake
+            else:
+                dexp_arr[i, j] = min(max(uptake / max_ref, 0.0), 1.0)
+
+    assignments_arr = np.array(
+        [[i + 1, start, end] for i, (start, end) in enumerate(peptides)],
+        dtype=int,
+    )
+
+    return dexp_arr, converted_times, assignments_arr, max_uptake_arr

@@ -21,11 +21,13 @@ Outputs:
     the main window's _run_script().
 """
 import os
+import sys
+from pathlib import Path
 from PyQt6.QtWidgets import (
     QWidget, QVBoxLayout, QHBoxLayout, QFormLayout, QLabel, QLineEdit,
     QPushButton, QSpinBox, QDoubleSpinBox, QComboBox,
     QMessageBox, QGroupBox, QRadioButton, QTabWidget, QButtonGroup, QCheckBox,
-    QScrollArea
+    QScrollArea, QFileDialog
 )
 
 class UtilitiesTab(QWidget):
@@ -150,17 +152,97 @@ class UtilitiesTab(QWidget):
         tab = QWidget()
         layout = QVBoxLayout(tab)
         form = QFormLayout()
+
+        # --- Mode toggle ---
+        mode_widget = QWidget()
+        mode_layout = QHBoxLayout(mode_widget)
+        mode_layout.setContentsMargins(0, 0, 0, 0)
+        self.cv_dynamix_mode_radio = QRadioButton("DynamX CSV")
+        self.cv_legacy_mode_radio = QRadioButton("Legacy (.dexp + .ass)")
+        self.cv_dynamix_mode_radio.setChecked(True)
+        mode_layout.addWidget(self.cv_dynamix_mode_radio)
+        mode_layout.addWidget(self.cv_legacy_mode_radio)
+        mode_layout.addStretch()
+        form.addRow("Input Mode:", mode_widget)
+
+        # --- Legacy panel ---
+        self._cv_legacy_input_panel = QWidget()
+        legacy_form = QFormLayout(self._cv_legacy_input_panel)
+        legacy_form.setContentsMargins(0, 0, 0, 0)
+
         self.cv_dexp_edit = QLineEdit()
         hb_cv_dexp = QHBoxLayout()
+        hb_cv_dexp.setContentsMargins(0, 0, 0, 0)
         hb_cv_dexp.addWidget(self.cv_dexp_edit)
         hb_cv_dexp.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.cv_dexp_edit, "Dexp File")))
-        form.addRow("Dexp File (--dexp):", hb_cv_dexp)
+        legacy_form.addRow("Dexp File (--dexp):", hb_cv_dexp)
 
         self.cv_ass_edit = QLineEdit()
         hb_cv_ass = QHBoxLayout()
+        hb_cv_ass.setContentsMargins(0, 0, 0, 0)
         hb_cv_ass.addWidget(self.cv_ass_edit)
         hb_cv_ass.addWidget(QPushButton("Browse...", clicked=lambda: self.main_window._browse_file(self.cv_ass_edit, "Assignments File")))
-        form.addRow("Assignments File (--ass):", hb_cv_ass)
+        legacy_form.addRow("Assignments File (--ass):", hb_cv_ass)
+
+        form.addRow(self._cv_legacy_input_panel)
+        self._cv_legacy_input_panel.setVisible(False)
+
+        # --- DynamX panel ---
+        self._cv_dynamix_input_panel = QWidget()
+        dyn_form = QFormLayout(self._cv_dynamix_input_panel)
+        dyn_form.setContentsMargins(0, 0, 0, 0)
+
+        self.cv_dynamix_csv_edit = QLineEdit()
+        hb_cv_csv = QHBoxLayout()
+        hb_cv_csv.setContentsMargins(0, 0, 0, 0)
+        hb_cv_csv.addWidget(self.cv_dynamix_csv_edit)
+        browse_cv_csv_btn = QPushButton("Browse...")
+        browse_cv_csv_btn.clicked.connect(self._browse_cv_dynamix_file)
+        hb_cv_csv.addWidget(browse_cv_csv_btn)
+        dyn_form.addRow("DynamX CSV (--dynamix):", hb_cv_csv)
+
+        self.cv_dynamix_format_combo = QComboBox()
+        self.cv_dynamix_format_combo.addItems(["Cluster", "State"])
+        self.cv_dynamix_format_combo.setToolTip(
+            "Cluster: raw per-charge-state data (Center/z/MHP columns).\n"
+            "State: already-aggregated data with a plain Uptake column."
+        )
+        dyn_form.addRow("Format (--dynamix_format):", self.cv_dynamix_format_combo)
+
+        self.cv_dynamix_state_combo = QComboBox()
+        self.cv_dynamix_state_combo.setMinimumWidth(200)
+        self.cv_dynamix_state_combo.setToolTip("Experimental condition to fit. Populated automatically when a CSV file is loaded.")
+        dyn_form.addRow("Experimental State (--state):", self.cv_dynamix_state_combo)
+
+        self.cv_dynamix_norm_combo = QComboBox()
+        self.cv_dynamix_norm_combo.addItems([
+            "1 – Theoretical MaxUptake × D2O%",
+            "2 – Fully Deuterated Reference",
+            "3 – No Normalization (raw Da)",
+        ])
+        self.cv_dynamix_norm_combo.currentIndexChanged.connect(self._on_cv_dynamix_norm_changed)
+        dyn_form.addRow("Normalization (--norm_method):", self.cv_dynamix_norm_combo)
+
+        self._cv_dynamix_d2o_widget = QWidget()
+        d2o_layout = QHBoxLayout(self._cv_dynamix_d2o_widget)
+        d2o_layout.setContentsMargins(0, 0, 0, 0)
+        self.cv_dynamix_d2o_spin = QDoubleSpinBox()
+        self.cv_dynamix_d2o_spin.setRange(0.0, 100.0)
+        self.cv_dynamix_d2o_spin.setValue(90.0)
+        self.cv_dynamix_d2o_spin.setDecimals(1)
+        self.cv_dynamix_d2o_spin.setSuffix(" %")
+        d2o_layout.addWidget(self.cv_dynamix_d2o_spin)
+        d2o_layout.addStretch()
+        dyn_form.addRow("D2O% (--d2o_perc):", self._cv_dynamix_d2o_widget)
+
+        self.cv_dynamix_time_unit_combo = QComboBox()
+        self.cv_dynamix_time_unit_combo.addItems(["min", "sec", "hr"])
+        dyn_form.addRow("Input Time Unit:", self.cv_dynamix_time_unit_combo)
+
+        form.addRow(self._cv_dynamix_input_panel)
+
+        # Connect mode toggle
+        self.cv_legacy_mode_radio.toggled.connect(self._cv_toggle_input_mode)
 
         self.cv_seq_edit = QLineEdit()
         hb_cv_seq = QHBoxLayout()
@@ -190,6 +272,41 @@ class UtilitiesTab(QWidget):
         layout.addWidget(run_button)
         layout.addStretch()
         return tab
+
+    def _cv_toggle_input_mode(self, legacy_checked: bool) -> None:
+        """Show legacy or DynamX input panel based on mode selection."""
+        self._cv_legacy_input_panel.setVisible(legacy_checked)
+        self._cv_dynamix_input_panel.setVisible(not legacy_checked)
+
+    def _on_cv_dynamix_norm_changed(self, idx: int) -> None:
+        """Show D2O% field only when normalization method 1 is selected."""
+        self._cv_dynamix_d2o_widget.setVisible(idx == 0)
+
+    def _ensure_python_dir_on_path(self) -> None:
+        python_dir = Path(__file__).parent.parent.parent / "python"
+        if str(python_dir) not in sys.path:
+            sys.path.insert(0, str(python_dir))
+
+    def _browse_cv_dynamix_file(self) -> None:
+        file_path, _ = QFileDialog.getOpenFileName(
+            self, "Select DynamX CSV", "",
+            "CSV Files (*.csv);;All Files (*)",
+        )
+        if not file_path:
+            return
+        self.cv_dynamix_csv_edit.setText(file_path)
+        self._load_cv_dynamix_states(file_path)
+
+    def _load_cv_dynamix_states(self, csv_path: str) -> None:
+        """Populate the experimental state dropdown from a DynamX CSV file."""
+        self._ensure_python_dir_on_path()
+        try:
+            from read import get_dynamix_states
+            states = get_dynamix_states(csv_path)
+            self.cv_dynamix_state_combo.clear()
+            self.cv_dynamix_state_combo.addItems(states)
+        except Exception as e:
+            QMessageBox.warning(self, "Error Reading DynamX File", f"Could not read states:\n{e}")
 
     def _create_desc_stats_tab(self):
         tab = QWidget()
@@ -636,7 +753,30 @@ class UtilitiesTab(QWidget):
         self.main_window._run_script("state_to_expfact.py", args)
 
     def _run_cross_validation(self):
-        args = ["--dexp", self.cv_dexp_edit.text(), "--ass", self.cv_ass_edit.text(), "--seq", self.cv_seq_edit.text(), "--temp", str(self.cv_temp_spin.value()), "--pH", str(self.cv_ph_spin.value())]
+        if self.cv_dynamix_mode_radio.isChecked():
+            if not self.cv_dynamix_csv_edit.text().strip():
+                QMessageBox.warning(self, "Input Error", "DynamX CSV file is required.")
+                return
+            norm_method = str(self.cv_dynamix_norm_combo.currentIndex() + 1)
+            dynamix_format = self.cv_dynamix_format_combo.currentText().lower()
+            args = [
+                "--dynamix", self.cv_dynamix_csv_edit.text().strip(),
+                "--dynamix_format", dynamix_format,
+                "--norm_method", norm_method,
+                "--input_time_unit", self.cv_dynamix_time_unit_combo.currentText(),
+            ]
+            selected_state = self.cv_dynamix_state_combo.currentText().strip()
+            if selected_state:
+                args.extend(["--state", selected_state])
+            if norm_method == "1":
+                args.extend(["--d2o_perc", str(self.cv_dynamix_d2o_spin.value())])
+        else:
+            if not all([self.cv_dexp_edit.text(), self.cv_ass_edit.text()]):
+                QMessageBox.warning(self, "Input Error", "Dexp and Assignments files are required.")
+                return
+            args = ["--dexp", self.cv_dexp_edit.text(), "--ass", self.cv_ass_edit.text()]
+
+        args.extend(["--seq", self.cv_seq_edit.text(), "--temp", str(self.cv_temp_spin.value()), "--pH", str(self.cv_ph_spin.value())])
         self.main_window._run_script("cross_validation.py", args)
 
     def _run_descriptive_stats(self):
