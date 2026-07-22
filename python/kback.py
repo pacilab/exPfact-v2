@@ -138,7 +138,9 @@ def calculate_kback_for_sequence(
     temperature : float
         Temperature in Kelvin.
     pH : float
-        Corrected pD (pD = pD_read + 0.4)
+        Quench pH. Used as-is in the rate equations below -- no D2O/pD
+        correction is applied internally. If your pH-meter reading needs
+        correction, apply it before calling this function.
 
     Returns
     -------
@@ -190,7 +192,9 @@ def calculate_kback_per_residue(
     temperature : float
         Temperature in Kelvin.
     pH : float
-        Corrected pD value.
+        Quench pH. Used as-is -- no D2O/pD correction is applied
+        internally. If your pH-meter reading needs correction, apply it
+        before calling this function.
 
     Returns
     -------
