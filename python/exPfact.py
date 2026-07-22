@@ -88,7 +88,7 @@ def run_bx(base_dir, dexp, assignments, pfact, random_steps, time_points,
            seq, res1, resn, method, n_term_exclude,
            perturb_std, perturb_dist, lower_bound, upper_bound,
            bx_mode, quench_pH, quench_temp, maxd, maxd_source,
-           rep_num, seed, kint_reference="PDLA",
+           rep_num, seed, kint_reference="3Ala",
            tau_lower=None, tau_upper=None, base_output=None):
     """
     BX-corrected fit. Mirrors run() but uses absolute-uptake forward model
@@ -235,7 +235,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
         seq, res1, resn, method='L-BFGS-B', n_term_exclude=1,
         perturb_std=None, perturb_dist='normal', lower_bound=None, upper_bound=None,
-        rep_num=1, seed=None, kint_reference="PDLA"):
+        rep_num=1, seed=None, kint_reference="3Ala"):
     # Set random seeds at the start for reproducibility
     if seed is not None:
         np.random.seed(seed)
@@ -326,7 +326,7 @@ def main(argv):
     parser.add_argument("--tau-lower", type=float, default=None, help=f"Lower bound for tau (back-exchange time, in hours). Default: {TAU_LOWER_BOUND} hr.")
     parser.add_argument("--tau-upper", type=float, default=None, help=f"Upper bound for tau (back-exchange time, in hours). Default: {TAU_UPPER_BOUND} hr. For a standard LC/MS pipeline of 15 min, 0.5 is a physically realistic ceiling.")
     parser.add_argument("--bx-joint-drop-last", action="store_true", default=False, help="Joint BX mode only: exclude the last timepoint from the kinetic fit. Useful when the final timepoint is near saturation and would dominate the tau estimate.")
-    parser.add_argument("--kint-reference", choices=["PDLA", "3Ala"], default="PDLA", help="Reference model for kint calculation. 'PDLA' (default) uses Nguyen 2018 corrected rates. '3Ala' uses the older Bai 1993 alanine-tripeptide rates.")
+    parser.add_argument("--kint-reference", choices=["PDLA", "3Ala"], default="3Ala", help="Reference model for kint calculation. '3Ala' (default) uses the Bai 1993 alanine-tripeptide rates. 'PDLA' uses the Nguyen 2018 corrected rates.")
 
     if len(argv) > 0 and argv[0].endswith(".json"):
         with open(argv[0], 'r') as f:
@@ -476,7 +476,7 @@ def main(argv):
         config.setdefault("tau_lower", None)
         config.setdefault("tau_upper", None)
         config.setdefault("bx_joint_drop_last", False)
-        config.setdefault("kint_reference", "PDLA")
+        config.setdefault("kint_reference", "3Ala")
 
     # ---------------- Back-exchange (BX) validation ----------------
     if config.get("bx_correct", False):
@@ -567,7 +567,7 @@ def main(argv):
                 config["res1"], config["resn"],
                 config["sequence"],
                 config["temperature"], config["pH"],
-                reference=config.get("kint_reference", "PDLA"),
+                reference=config.get("kint_reference", "3Ala"),
             )
             log.info("Kinetic fill: using kint constraints (A <= 1, k <= kint_peptide_avg)")
         else:
@@ -699,7 +699,7 @@ def main(argv):
                 config.get("bx_mode"), config.get("quench_pH"), config.get("quench_temp"),
                 config.get("maxd"), config.get("maxd_source"),
                 i, random.randint(0, 2**31 - 1),
-                config.get("kint_reference", "PDLA"),
+                config.get("kint_reference", "3Ala"),
                 config.get("tau_lower"), config.get("tau_upper"),
                 config["output"],
             ))
@@ -714,7 +714,7 @@ def main(argv):
                 config.get("perturb_std"), config.get("perturb_dist", "normal"),
                 config.get("lower_bound"), config.get("upper_bound"),
                 i, random.randint(0, 2**31 - 1),
-                config.get("kint_reference", "PDLA"),
+                config.get("kint_reference", "3Ala"),
             ))
 
     tic = time.time()

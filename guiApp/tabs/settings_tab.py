@@ -171,10 +171,10 @@ class SettingsTab(QWidget):
 
         # kint reference model
         self.kint_reference_combo = QComboBox()
-        self.kint_reference_combo.addItems(["PDLA (Nguyen 2018, recommended)", "3Ala (Bai 1993)"])
+        self.kint_reference_combo.addItems(["PDLA (Nguyen 2018)", "3Ala (Bai 1993)"])
         self.kint_reference_combo.setToolTip(
             "Reference model for intrinsic exchange rate (kint) calculation.\n"
-            "PDLA: Nguyen et al. 2018 corrected reference rates (recommended).\n"
+            "PDLA: Nguyen et al. 2018 corrected reference rates.\n"
             "3Ala: Older Bai et al. 1993 alanine-tripeptide rates."
         )
         form.addRow("kint Reference Model:", self.kint_reference_combo)

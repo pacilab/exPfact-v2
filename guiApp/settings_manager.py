@@ -31,7 +31,7 @@ DEFAULT_SETTINGS: Dict[str, Any] = {
     "pfact_lower_bound": 1e-5,
     "pfact_upper_bound": 20.0,
     "default_optimizer": "L-BFGS-B",
-    "kint_reference": "PDLA"
+    "kint_reference": "3Ala"
 }
 
 
