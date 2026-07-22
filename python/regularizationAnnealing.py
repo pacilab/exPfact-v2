@@ -21,7 +21,9 @@ Config JSON keys:
     out_prefix      (str)  Output file prefix (e.g. "run_")
     seq             (str)  Path to .seq file
     temp            (float) Temperature in K
-    pH              (float) pH value
+    pH              (float) pH value. Used as-is (no D2O/pD correction applied
+                    internally) -- if your pH-meter reading needs correction
+                    (e.g. pD = pH_read + 0.4), apply it before passing this value.
     method          (str)  Optimizer: L-BFGS-B | Powell | trust-constr
     lower_bound     (float) Lower ln(P) bound (default 1e-5)
     upper_bound     (float) Upper ln(P) bound (default 20.0)

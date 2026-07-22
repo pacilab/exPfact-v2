@@ -47,7 +47,10 @@ def calculate_kint_for_sequence(
     temperature : float
         Temperature in Kelvin.
     pH : float
-        pH of the solution.
+        pH of the solution. Used as-is in the rate equations below — no
+        D2O/pD correction is applied internally. If your pH-meter reading
+        needs correction (e.g. pD = pH_read + 0.4 for a D2O experiment),
+        apply it before calling this function.
     reference : str
         Exchange model ("PDLA" or "3Ala"). Default is "3Ala".
 
@@ -102,7 +105,9 @@ def calculate_kint_per_residue(
     temperature : float
         Temperature in Kelvin.
     pH : float
-        pH value.
+        pH value. Used as-is — no D2O/pD correction is applied internally.
+        If your pH-meter reading needs correction (e.g. pD = pH_read + 0.4
+        for a D2O experiment), apply it before calling this function.
     reference : str
         Reference model: "3Ala" or "PDLA".
 

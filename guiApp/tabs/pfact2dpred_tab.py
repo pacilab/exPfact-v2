@@ -75,6 +75,11 @@ class Pfact2DpredTab(QWidget):
         self.pfact2dpred_ph_spin = QDoubleSpinBox()
         self.pfact2dpred_ph_spin.setRange(0, 14)
         self.pfact2dpred_ph_spin.setValue(7.0)
+        self.pfact2dpred_ph_spin.setToolTip(
+            "Used as-is -- no D2O/pD correction applied internally. "
+            "If your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), "
+            "apply it before entering this value."
+        )
         form_layout.addRow("pH (--pH):", self.pfact2dpred_ph_spin)
 
         self.pfact2dpred_nrep_spin = QSpinBox()

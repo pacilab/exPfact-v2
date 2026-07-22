@@ -202,7 +202,7 @@ if __name__ == '__main__':
     parser.add_argument("--pfact", required=True)
     parser.add_argument("--times", required=True)
     parser.add_argument("--temp", required=True, type=float)
-    parser.add_argument("--pH", required=True, type=float)
+    parser.add_argument("--pH", required=True, type=float, help="pH of the labeling buffer. Used as-is (no D2O/pD correction applied internally) -- if your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply it before passing this value.")
     parser.add_argument("--seq", required=True)
     parser.add_argument("--out", required=False, default="dpred")
     parser.add_argument("--nrep", type=int, default=1)

@@ -299,7 +299,7 @@ def main(argv):
     parser.add_argument("--harm")
     parser.add_argument("--rand")
     parser.add_argument("--temp")
-    parser.add_argument("--pH")
+    parser.add_argument("--pH", help="pH of the labeling buffer. Used as-is (no D2O/pD correction applied internally) -- if your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply it before passing this value.")
     parser.add_argument("--seq")
     parser.add_argument("--rep")
     parser.add_argument("--ncores")

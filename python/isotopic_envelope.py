@@ -99,7 +99,7 @@ def main() -> None:
     parser.add_argument("--ass", required=True, help="Assignment file")
     parser.add_argument("--seq", required=True, help="Protein sequence file")
     parser.add_argument("--T_label", required=True, type=float, help="Labeling temperature")
-    parser.add_argument("--pH_label", required=True, type=float, help="Labeling pH")
+    parser.add_argument("--pH_label", required=True, type=float, help="Labeling pH. Used as-is (no D2O/pD correction applied internally) -- if your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply it before passing this value.")
     parser.add_argument("--pfact", required=True, help="lnP protection factor file")
     parser.add_argument("--times", required=True, help="Exposure times file")
     parser.add_argument("--pep", required=True, type=int, help="Peptide index")

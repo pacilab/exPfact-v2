@@ -176,6 +176,11 @@ class UtilitiesTab(QWidget):
         self.cv_ph_spin = QDoubleSpinBox()
         self.cv_ph_spin.setRange(0, 14)
         self.cv_ph_spin.setValue(7.0)
+        self.cv_ph_spin.setToolTip(
+            "Used as-is -- no D2O/pD correction applied internally. "
+            "If your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), "
+            "apply it before entering this value."
+        )
         form.addRow("pH (--pH):", self.cv_ph_spin)
 
         layout.addLayout(form)

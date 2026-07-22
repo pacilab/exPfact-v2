@@ -134,7 +134,7 @@ if __name__ == '__main__':
     parser.add_argument("--dexp", help="Path to experimental D-uptake file")
     parser.add_argument("--ass", help="Path to assignment (.list) file")
     parser.add_argument("--temp", help="Temperature in Kelvin", type=float)
-    parser.add_argument("--pH", help="Solution pH", type=float)
+    parser.add_argument("--pH", help="Solution pH. Used as-is (no D2O/pD correction applied internally) -- if your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply it before passing this value.", type=float)
     parser.add_argument("--seq", help="Path to sequence file")
 
     dexp: np.ndarray

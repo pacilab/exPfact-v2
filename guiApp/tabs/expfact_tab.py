@@ -879,6 +879,11 @@ class ExpfactTab(QWidget):
         self.expfact_ph_spin = QDoubleSpinBox()
         self.expfact_ph_spin.setRange(0, 14)
         self.expfact_ph_spin.setValue(7.0)
+        self.expfact_ph_spin.setToolTip(
+            "Used as-is -- no D2O/pD correction applied internally. "
+            "If your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), "
+            "apply it before entering this value."
+        )
         self.expfact_penalty_spin = QDoubleSpinBox()
         self.expfact_penalty_spin.setDecimals(10)
         self.expfact_penalty_spin.setSingleStep(1e-9)

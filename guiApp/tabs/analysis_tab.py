@@ -1054,6 +1054,11 @@ class AnalysisTab(QWidget):
 
         self.kc_ph_edit = QLineEdit("7.0")
         self.kc_ph_edit.setMaximumWidth(90)
+        self.kc_ph_edit.setToolTip(
+            "Used as-is -- no D2O/pD correction applied internally. "
+            "If your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), "
+            "apply it before entering this value."
+        )
         kint_layout.addRow("pH:", self.kc_ph_edit)
 
         self.kc_kint_ref_combo = QComboBox()

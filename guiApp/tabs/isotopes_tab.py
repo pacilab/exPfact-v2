@@ -117,6 +117,11 @@ class IsotopesTab(QWidget):
 
         self.isenv_pH_label_spin = QDoubleSpinBox()
         self.isenv_pH_label_spin.setValue(7.0)
+        self.isenv_pH_label_spin.setToolTip(
+            "Used as-is -- no D2O/pD correction applied internally. "
+            "If your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), "
+            "apply it before entering this value."
+        )
         form.addRow("Labeling pH (--pH_label):", self.isenv_pH_label_spin)
 
         self.isenv_pep_spin = QSpinBox()

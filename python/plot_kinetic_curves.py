@@ -769,7 +769,7 @@ def main() -> None:
     kint_grp.add_argument("--temperature",      type=float, default=293.15,
                           help="Temperature in Kelvin")
     kint_grp.add_argument("--pH",               type=float, default=7.0,
-                          help="pH of the labelling buffer")
+                          help="pH of the labelling buffer. Used as-is (no D2O/pD correction applied internally) -- if your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply it before passing this value.")
     kint_grp.add_argument("--kint_reference",   choices=["PDLA", "3Ala"], default="PDLA",
                           help="Reference model for kint calculation")
     kint_grp.add_argument("--res1",             type=int, default=1,
