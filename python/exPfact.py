@@ -132,7 +132,7 @@ def run_bx(base_dir, dexp, assignments, pfact, random_steps, time_points,
             )
             init_array = rand_output[min(rand_output.keys())]
         else:
-            init_array = [1 if i not in prolines or i == 0 or i + 1 in pfactor_filter else -1
+            init_array = [1 if (i + 1) in pfactor_filter and (i + 1) not in prolines and i != 0 else -1
                           for i in range(num_residues)]
     else:
         init_array = read_pfact(pfact)
@@ -259,7 +259,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
             rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=seed, lower_bound=pfact_lower, upper_bound=pfact_upper)
             init_array = rand_output[min(rand_output.keys())]
         else:
-            init_array = [1 if i not in prolines or i == 0 or i + 1 in pfactor_filter else -1 for i in range(num_residues)]
+            init_array = [1 if (i + 1) in pfactor_filter and (i + 1) not in prolines and i != 0 else -1 for i in range(num_residues)]
     else:
         init_array = read_pfact(pfact)
         if perturb_std is not None:
