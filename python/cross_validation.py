@@ -108,7 +108,8 @@ def loo_crossval(
 
         pfact = read_pfact(out_file + ".pfact")
         dpred_test = calculate_dpred(pfact, times_test, kint, ass)
-        cost_test = np.mean([(pred - exp) ** 2 for pred, exp in zip(dpred_test, dexp_test)])
+        mask = ~np.isnan(dexp_test)
+        cost_test = np.mean([(pred - exp) ** 2 for pred, exp in zip(dpred_test[mask], dexp_test[mask])])
 
         diff = np.loadtxt(out_file + ".diff")
         train_error = diff[1] if diff.ndim == 1 else np.sum(diff[:, 1])
