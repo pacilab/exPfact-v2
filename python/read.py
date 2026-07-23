@@ -967,7 +967,9 @@ def read_dynamix_state(
         State name to extract (must match a value in the 'State' column).
     norm_method : str
         Normalization method: '1' = theoretical MaxUptake x D2O%;
-        '2' = empirical maximum (highest observed uptake per peptide);
+        '2' = fully deuterated reference (last timepoint, excluded from the
+        returned timepoints/dexp -- used only to compute the per-peptide
+        ceiling, matching read_dynamix's cluster-format behavior);
         '3' = no normalization (raw Da).
     d2o_perc : float, optional
         D2O percentage of the labeling buffer. Required when norm_method='1'.
@@ -1010,8 +1012,12 @@ def read_dynamix_state(
         )
 
     times_raw = np.sort(data["Exposure"].dropna().unique())
+
+    # Method 2 excludes the last timepoint (used only as reference)
+    output_times = times_raw[:-1] if norm_method == "2" else times_raw
+
     converted_times = np.array(
-        [_convert_time(t, input_time_unit, output_time_unit) for t in times_raw],
+        [_convert_time(t, input_time_unit, output_time_unit) for t in output_times],
         dtype=float,
     )
 
@@ -1022,7 +1028,7 @@ def read_dynamix_state(
         if pair not in peptides:
             peptides.append(pair)
 
-    dexp_arr = np.zeros((len(peptides), len(times_raw)), dtype=float)
+    dexp_arr = np.zeros((len(peptides), len(output_times)), dtype=float)
     max_uptake_arr = np.full(len(peptides), np.nan, dtype=float)
 
     for i, (start, end) in enumerate(peptides):
@@ -1044,7 +1050,7 @@ def read_dynamix_state(
         else:
             max_ref = None  # method 3: no normalization
 
-        for j, t in enumerate(times_raw):
+        for j, t in enumerate(output_times):
             time_data = sub[sub["Exposure"] == t]
             if time_data.empty:
                 dexp_arr[i, j] = np.nan
