@@ -930,10 +930,11 @@ class UtilitiesTab(QWidget):
 
         # Normalization method
         self.expfact_norm_method_combo = QComboBox()
-        self.expfact_norm_method_combo.addItems(["theoretical", "empirical"])
+        self.expfact_norm_method_combo.addItems(["theoretical", "empirical", "none"])
         self.expfact_norm_method_combo.setToolTip(
             "Theoretical: fractional = absolute / n_exchangeable\n"
-            "Empirical: fractional = absolute / max_uptake_at_final_timepoint"
+            "Empirical: fractional = absolute / max_uptake_at_final_timepoint\n"
+            "None: keep raw absolute deuteron uptake (Da), unnormalized"
         )
         hxms_form.addRow("Normalization Method:", self.expfact_norm_method_combo)
 
