@@ -714,6 +714,7 @@ class ExpfactTab(QWidget):
     def _on_dynamix_norm_changed(self, idx: int) -> None:
         """Show D2O% field only when normalization method 1 is selected."""
         self._dynamix_d2o_widget.setVisible(idx == 0)
+        self._refresh_uptake_scale()
 
     def _ensure_python_dir_on_path(self) -> None:
         import sys
@@ -956,17 +957,17 @@ class ExpfactTab(QWidget):
         self.bx_enable_cb = QCheckBox("Enable BX correction (--bx-correct)")
         form.addRow(self.bx_enable_cb)
 
-        # --- Absolute uptake, no BX term (mutually exclusive with the above) ---
+        # --- Absolute-uptake indicator (set automatically from normalization) ---
         self.absolute_uptake_cb = QCheckBox(
-            "No BX correction, fit absolute uptake in Da (--absolute-uptake)"
+            "Fit absolute uptake in Da, no back-exchange term (--absolute-uptake)"
         )
+        self.absolute_uptake_cb.setEnabled(False)
         self.absolute_uptake_cb.setToolTip(
-            "Use with raw-Da input when no fully deuterated control exists.\n"
-            "The forward model becomes Eq. (7) with tau = 0, so label lost to\n"
-            "back-exchange is absorbed into the protection factors and lnP is\n"
-            "biased upward. Prefer BX correction where a control is available."
+            "Set automatically: raw-Da input (--norm_method 3) with BX correction\n"
+            "off is fitted in absolute daltons. Label lost to back-exchange is then\n"
+            "absorbed into the protection factors, so lnP is biased upward; enable\n"
+            "BX correction where a fully deuterated control exists."
         )
-        self.absolute_uptake_cb.toggled.connect(self._on_absolute_uptake_toggled)
         form.addRow(self.absolute_uptake_cb)
 
         # --- Strategy: 2 options ---
@@ -1088,32 +1089,21 @@ class ExpfactTab(QWidget):
                         item.flags() | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
                     )
 
-        if hasattr(self, "absolute_uptake_cb"):
-            if on and self.absolute_uptake_cb.isChecked():
-                self.absolute_uptake_cb.setChecked(False)
-            self.absolute_uptake_cb.setEnabled(not on)
-
+        self._refresh_uptake_scale()
         self._on_bx_mode_changed(self.bx_mode_combo.currentIndex())
 
-    def _on_absolute_uptake_toggled(self, on: bool) -> None:
-        """Absolute-uptake mode: mutually exclusive with BX, and requires raw Da."""
-        if on and self.bx_enable_cb.isChecked():
-            self.bx_enable_cb.setChecked(False)
-        self.bx_enable_cb.setEnabled(not on)
+    def _refresh_uptake_scale(self) -> None:
+        """Resolve the uptake scale from normalization and BX:
 
-        if hasattr(self, "dynamix_norm_combo"):
-            model = self.dynamix_norm_combo.model()
-            if on:
-                self.dynamix_norm_combo.setCurrentIndex(2)
-                for i in [0, 1]:
-                    item = model.item(i)
-                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
-            elif not self.bx_enable_cb.isChecked():
-                for i in [0, 1]:
-                    item = model.item(i)
-                    item.setFlags(
-                        item.flags() | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
-                    )
+        norm 1/2               -> fractional
+        norm 3 + BX correction -> absolute, back-exchange modelled
+        norm 3, no BX          -> absolute, no back-exchange term
+        """
+        if not hasattr(self, "absolute_uptake_cb"):
+            return
+        raw = (hasattr(self, "dynamix_norm_combo")
+               and self.dynamix_norm_combo.currentIndex() == 2)
+        self.absolute_uptake_cb.setChecked(raw and not self.bx_enable_cb.isChecked())
         self._update_bx_status_label()
 
     def _on_bx_mode_changed(self, idx: int) -> None:
@@ -1127,8 +1117,8 @@ class ExpfactTab(QWidget):
         if not self.bx_enable_cb.isChecked():
             if getattr(self, "absolute_uptake_cb", None) and self.absolute_uptake_cb.isChecked():
                 self.bx_status_label.setText(
-                    "Absolute-uptake mode: --norm_method forced to 3 (raw Da), cost in "
-                    "Da\u00b2. Back-exchange is not modelled, so lnP is biased upward."
+                    "Raw Da (--norm_method 3) with BX off: fitted as absolute uptake, "
+                    "cost in Da\u00b2. Back-exchange is not modelled, so lnP is biased upward."
                 )
             else:
                 self.bx_status_label.setText(
@@ -1484,8 +1474,8 @@ class ExpfactTab(QWidget):
             self.expfact_tol_spin.setValue(config["tolerance"])
 
         # --- Back-exchange correction ---
-        self.absolute_uptake_cb.setChecked(bool(config.get("absolute_uptake")))
         self.bx_enable_cb.setChecked(bool(config.get("bx_correct")))
+        self._refresh_uptake_scale()
         if config.get("bx_correct"):
             bx_mode = config.get("bx_mode")
             self.bx_mode_combo.setCurrentIndex(1 if bx_mode == "joint" else 0)
@@ -1625,17 +1615,6 @@ class ExpfactTab(QWidget):
             args.extend(["--anneal-config", self._anneal_config_path])
 
         # --- Back-Exchange correction args ---
-        if self.absolute_uptake_cb.isChecked():
-            # Absolute-Da fit with no back-exchange term: requires raw-Da input.
-            if use_dynamix:
-                if "--norm_method" in args:
-                    i = args.index("--norm_method")
-                    args[i + 1] = "3"
-                if "--d2o_perc" in args:
-                    i = args.index("--d2o_perc")
-                    del args[i:i + 2]
-            args.append("--absolute-uptake")
-
         if self.bx_enable_cb.isChecked():
             mode_idx = self.bx_mode_combo.currentIndex()  # 0=Based on MaxD, 1=No MaxD
 
