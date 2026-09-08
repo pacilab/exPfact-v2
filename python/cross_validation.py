@@ -236,6 +236,19 @@ if __name__ == '__main__':
     # such a run is fitted as absolute uptake with no back-exchange term.
     absolute_uptake = opts is not None and opts.norm_method == "3"
     if absolute_uptake:
+        # norm_method 2 consumes the final DynamX timepoint as the fully deuterated
+        # reference; norm_method 3 returns it as an ordinary column. It is not a
+        # labelling point, so fitting it -- and holding it out as one of the LOOCV
+        # folds -- is meaningless. Drop it, leaving the same kinetic series that a
+        # back-exchange-corrected fit would use.
+        if dexp.shape[1] > 1:
+            dexp = dexp[:, :-1]
+            time_points = time_points[:-1]
+            log.info(
+                f"[ABS] Dropped the final timepoint (fully deuterated control) from "
+                f"the cross-validated series: {len(time_points)} labelling timepoints "
+                f"remain."
+            )
         log.warning(
             "[ABS] --norm_method 3: fitting ABSOLUTE uptake (Da) with no "
             "back-exchange term. lnP is biased upward and the reported errors "
