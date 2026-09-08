@@ -500,6 +500,20 @@ def main(argv):
             and not config.get("bx_correct", False)
             and not config.get("absolute_uptake", False)):
         config["absolute_uptake"] = True
+        # norm_method 2 consumes the final DynamX timepoint as the fully deuterated
+        # reference and norm_method 3 returns it as an ordinary column. It is not a
+        # labelling point, so drop it here, leaving the same kinetic series that a
+        # back-exchange-corrected run would fit.
+        if config.get("dynamix_file") and config.get("dexp") is not None \
+                and config["dexp"].shape[1] > 1:
+            config["dexp"] = config["dexp"][:, :-1]
+            config["times"] = config["times"][:-1]
+            if config.get("weights") is not None:
+                config["weights"] = config["weights"][:, :-1]
+            log.info(
+                f"[ABS] Dropped the final DynamX timepoint (fully deuterated "
+                f"control): {len(config['times'])} labelling timepoints remain."
+            )
         log.warning(
             "[ABS] --norm_method 3 with no back-exchange correction: fitting "
             "ABSOLUTE uptake (Da) with no back-exchange term. Label lost to "
