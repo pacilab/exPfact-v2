@@ -93,12 +93,21 @@ def harmonic_score(params: List[float], k: float, n: Optional[int] = None) -> fl
     return score
 
 def cost_function(params: List[float], *args) -> float:
-    dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude = args
-    dpred = calculate_dpred(np.asarray(params), time_points, kint, assignments, n_term_exclude)
+    """Least-squares cost.
+
+    args = (dexp, time_points, assignments, harmonic_term, kint, weights,
+            n_term_exclude[, normalize]).  `normalize` defaults to True
+    (fractional uptake); pass False to fit unnormalized absolute uptake in
+    daltons, in which case the returned cost is in Da^2.
+    """
+    dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude = args[:7]
+    normalize = args[7] if len(args) > 7 else True
+    dpred = calculate_dpred(np.asarray(params), time_points, kint, assignments,
+                            n_term_exclude, 1 if normalize else 0)
     rms = calculate_rms(dpred, dexp, len(assignments), weights)
     return rms + harmonic_score(params, harmonic_term) if harmonic_term > 0.0 else rms
 
-def do_random_search(kint: np.ndarray, search_steps: int, pfactor_filter: set, dexp: np.ndarray, time_points: np.ndarray, assignments: np.ndarray, harmonic_term: float, prolines: set, weights: Optional[np.ndarray], n_term_exclude: int = 1, seed: Optional[int] = None, lower_bound: Optional[float] = None, upper_bound: Optional[float] = None) -> Dict[float, List[float]]:
+def do_random_search(kint: np.ndarray, search_steps: int, pfactor_filter: set, dexp: np.ndarray, time_points: np.ndarray, assignments: np.ndarray, harmonic_term: float, prolines: set, weights: Optional[np.ndarray], n_term_exclude: int = 1, seed: Optional[int] = None, lower_bound: Optional[float] = None, upper_bound: Optional[float] = None, normalize: bool = True) -> Dict[float, List[float]]:
     if seed is None and search_steps == 1: np.random.seed(42)
     elif seed is not None: np.random.seed(seed)
     # Use provided bounds or fall back to defaults
@@ -108,14 +117,15 @@ def do_random_search(kint: np.ndarray, search_steps: int, pfactor_filter: set, d
     log.info(f"Starting random search with {search_steps} trials (bounds: {pfact_lower} to {pfact_upper})")
     for trial in range(search_steps):
         init = [np.random.uniform(pfact_lower, pfact_upper) if (i + 1) in pfactor_filter and (i + 1) not in prolines and i != 0 else -1 for i in range(len(kint))]
-        score = cost_function(init, dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude)
+        score = cost_function(init, dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude, normalize)
         results[score] = init
         if (trial + 1) % 1000 == 0: log.info(f"  Random trial {trial+1}/{search_steps}, best cost so far: {min(results.keys()):.6f}")
     log.info(f"Random search complete. Best cost: {min(results.keys()):.6f}")
     return results
 
-def predict_dexp(pfact: List[float], time_points: np.ndarray, kint: np.ndarray, assignments: np.ndarray, n_term_exclude: int = 1) -> np.ndarray:
-    return calculate_dpred(np.asarray(pfact), time_points, kint, assignments, n_term_exclude)
+def predict_dexp(pfact: List[float], time_points: np.ndarray, kint: np.ndarray, assignments: np.ndarray, n_term_exclude: int = 1, normalize: bool = True) -> np.ndarray:
+    return calculate_dpred(np.asarray(pfact), time_points, kint, assignments,
+                           n_term_exclude, 1 if normalize else 0)
 
 def fit_pfact(
     init_array: List[float],
@@ -130,9 +140,13 @@ def fit_pfact(
     *,
     method: str = 'L-BFGS-B',
     n_term_exclude: int = 1,
+    normalize: bool = True,
 ):
     """
     Fit protection factors using the scipy backend.
+
+    normalize : True (default) fits fractional uptake; False fits absolute
+    uptake in daltons, for unnormalized data without back-exchange correction.
     """
     log.info(f"Using scipy backend with {method} optimizer")
 
@@ -146,7 +160,7 @@ def fit_pfact(
 
     result = optimize.minimize(
         fun=cost_function, x0=init_array,
-        args=(dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude),
+        args=(dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude, normalize),
         method=method, bounds=bounds,
         options=options
     )
