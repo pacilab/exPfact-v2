@@ -235,7 +235,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
         harmonic_term, output_file, tolerance, weights, pH, temperature,
         seq, res1, resn, method='L-BFGS-B', n_term_exclude=1,
         perturb_std=None, perturb_dist='normal', lower_bound=None, upper_bound=None,
-        rep_num=1, seed=None, kint_reference="3Ala"):
+        rep_num=1, seed=None, kint_reference="3Ala", absolute_uptake=False):
     # Set random seeds at the start for reproducibility
     if seed is not None:
         np.random.seed(seed)
@@ -247,6 +247,12 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     log.info(f"Using bounds: lower={pfact_lower}, upper={pfact_upper}")
 
     log.info(f"Running ExPfact, output name: {output_file}")
+    normalize = not absolute_uptake
+    if absolute_uptake:
+        log.info("[ABS] Fitting ABSOLUTE uptake (Da): forward model is Eq. (7) with "
+                 "tau = 0, i.e. no back-exchange loss. Cost is in Da^2, not "
+                 "fractional units -- tolerance and harmonic lambda do not carry "
+                 "over from normalized fits.")
 
     pfactor_filter = {x for ass in assignments for x in range(int(ass[1] + 1), int(ass[2]) + 1)}
     for ass in assignments:
@@ -256,7 +262,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
     num_residues = len(kint)
     if not pfact:
         if random_steps:
-            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=seed, lower_bound=pfact_lower, upper_bound=pfact_upper)
+            rand_output = do_random_search(kint, random_steps, pfactor_filter, dexp, time_points, assignments, harmonic_term, prolines, weights, n_term_exclude, seed=seed, lower_bound=pfact_lower, upper_bound=pfact_upper, normalize=normalize)
             init_array = rand_output[min(rand_output.keys())]
         else:
             init_array = [1 if (i + 1) in pfactor_filter and (i + 1) not in prolines and i != 0 else -1 for i in range(num_residues)]
@@ -273,15 +279,16 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
                     init_array[i] = np.clip(init_array[i] + perturbation, pfact_lower, pfact_upper)
     bounds = [(pfact_lower, pfact_upper) if x >= 0 else (-1, -1) for x in init_array]
     assignment_arg = assignments
-    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, method=method, n_term_exclude=n_term_exclude)
+    pfit = fit_pfact(init_array, dexp, time_points, assignment_arg, harmonic_term, kint, bounds, tolerance, weights, method=method, n_term_exclude=n_term_exclude, normalize=normalize)
     write_pfact(output_file, pfit.x)
-    dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments, n_term_exclude)
+    dpred_numpy = calculate_dpred(pfit.x, time_points, kint, assignments, n_term_exclude, 1 if normalize else 0)
     write_dpred(output_file, dpred_numpy, time_points)
     write_diff(output_file, dpred_numpy, dexp)
-    score_harm = cost_function(pfit.x, dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude)
-    score_no_harm = cost_function(pfit.x, dexp, time_points, assignments, 0.0, kint, weights, n_term_exclude)
-    print(f"Final cost function (with harm): {score_harm}")
-    print(f"Final cost function (no harm): {score_no_harm}")
+    score_harm = cost_function(pfit.x, dexp, time_points, assignments, harmonic_term, kint, weights, n_term_exclude, normalize)
+    score_no_harm = cost_function(pfit.x, dexp, time_points, assignments, 0.0, kint, weights, n_term_exclude, normalize)
+    _unit = "Da^2" if absolute_uptake else "fractional"
+    print(f"Final cost function (with harm, {_unit}): {score_harm}")
+    print(f"Final cost function (no harm, {_unit}): {score_no_harm}")
     return (rep_num, score_harm, score_no_harm)
 
 
@@ -327,6 +334,7 @@ def main(argv):
     parser.add_argument("--tau-upper", type=float, default=None, help=f"Upper bound for tau (back-exchange time, in hours). Default: {TAU_UPPER_BOUND} hr. For a standard LC/MS pipeline of 15 min, 0.5 is a physically realistic ceiling.")
     parser.add_argument("--bx-joint-drop-last", action="store_true", default=False, help="Joint BX mode only: exclude the last timepoint from the kinetic fit. Useful when the final timepoint is near saturation and would dominate the tau estimate.")
     parser.add_argument("--kint-reference", choices=["PDLA", "3Ala"], default="3Ala", help="Reference model for kint calculation. '3Ala' (default) uses the Bai 1993 alanine-tripeptide rates. 'PDLA' uses the Nguyen 2018 corrected rates.")
+    parser.add_argument("--absolute-uptake", action="store_true", default=False, help="Fit UNNORMALIZED absolute uptake in daltons instead of fractional uptake. Use with raw-Da input (--norm_method 3, or an unnormalized .dexp) when back-exchange correction is NOT enabled. The forward model becomes Eq. (7) with tau = 0, so any label lost to back-exchange is absorbed into the protection factors and lnP is biased upward; prefer --bx-correct where a fully deuterated control exists. Cost is reported in Da^2.")
 
     if len(argv) > 0 and argv[0].endswith(".json"):
         with open(argv[0], 'r') as f:
@@ -408,6 +416,7 @@ def main(argv):
                    "tau_upper": opts.tau_upper,
                    "bx_joint_drop_last": bool(opts.bx_joint_drop_last),
                    "kint_reference": opts.kint_reference,
+                   "absolute_uptake": bool(opts.absolute_uptake),
                  }
         # Store file paths for settings export
         config["dexp_file"] = opts.dexp
@@ -477,6 +486,35 @@ def main(argv):
         config.setdefault("tau_upper", None)
         config.setdefault("bx_joint_drop_last", False)
         config.setdefault("kint_reference", "3Ala")
+        config.setdefault("absolute_uptake", False)
+
+    # ---------------- Uptake-scale validation ----------------
+    # The default forward model returns FRACTIONAL uptake in [0, 1]; the BX model
+    # returns absolute daltons. Raw-Da input with neither --bx-correct nor
+    # --absolute-uptake compares daltons against fractions and cannot converge.
+    _nm = config.get("norm_method")
+    if (_nm is not None and str(_nm) == "3"
+            and not config.get("bx_correct", False)
+            and not config.get("absolute_uptake", False)):
+        raise ValueError(
+            "--norm_method 3 supplies unnormalized uptake in daltons, but without "
+            "--bx-correct the forward model predicts FRACTIONAL uptake in [0, 1]. "
+            "Fitting one against the other cannot converge and yields meaningless "
+            "protection factors. Use --bx-correct (recommended, where a fully "
+            "deuterated control exists), or --absolute-uptake to fit absolute uptake "
+            "with no back-exchange term (lnP will be biased upward), or "
+            "--norm_method 1/2 to work in fractional units."
+        )
+    if config.get("absolute_uptake", False) and config.get("bx_correct", False):
+        raise ValueError(
+            "--absolute-uptake and --bx-correct are mutually exclusive: the "
+            "back-exchange model already fits absolute uptake in daltons."
+        )
+    if config.get("absolute_uptake", False) and _nm is not None and str(_nm) != "3":
+        raise ValueError(
+            f"--absolute-uptake requires unnormalized input (--norm_method 3); "
+            f"got --norm_method {_nm}, which is already fractional."
+        )
 
     # ---------------- Back-exchange (BX) validation ----------------
     if config.get("bx_correct", False):
@@ -679,6 +717,7 @@ def main(argv):
         tau_lower=config.get("tau_lower") if config.get("bx_correct") else None,
         tau_upper=config.get("tau_upper") if config.get("bx_correct") else None,
         bx_joint_drop_last=config.get("bx_joint_drop_last", False) if config.get("bx_correct") else False,
+        absolute_uptake=config.get("absolute_uptake", False),
     )
     log.info(f"Fitting settings written to {settings_file}")
 
@@ -715,6 +754,7 @@ def main(argv):
                 config.get("lower_bound"), config.get("upper_bound"),
                 i, random.randint(0, 2**31 - 1),
                 config.get("kint_reference", "3Ala"),
+                config.get("absolute_uptake", False),
             ))
 
     tic = time.time()
