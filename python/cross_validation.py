@@ -77,7 +77,8 @@ def loo_crossval(
     temp: float,
     seq: str,
     res1: int,
-    resn: int
+    resn: int,
+    absolute_uptake: bool = False
 ) -> Tuple[float, float]:
     """Perform leave-one-out cross-validation for a single lambda."""
     cv_train = 0.0
@@ -104,10 +105,12 @@ def loo_crossval(
             seq=seq,
             res1=res1,
             resn=resn,
+            absolute_uptake=absolute_uptake,
         )
 
         pfact = read_pfact(out_file + ".pfact")
-        dpred_test = calculate_dpred(pfact, times_test, kint, ass)
+        dpred_test = calculate_dpred(pfact, times_test, kint, ass, 1,
+                                     0 if absolute_uptake else 1)
         mask = ~np.isnan(dexp_test)
         cost_test = np.mean([(pred - exp) ** 2 for pred, exp in zip(dpred_test[mask], dexp_test[mask])])
 
@@ -136,13 +139,15 @@ def cross_validate(
     temp: float,
     seq: str,
     res1: int,
-    resn: int
+    resn: int,
+    absolute_uptake: bool = False
 ) -> None:
     """Run LOOCV for each lambda value and write results."""
     with open("CVtest2.res", "w") as fout:
         for lam in lambdas:
             log.info("Calculating at lambda = %.2e" % lam)
-            CVtrain, CVtest = loo_crossval(dexp, time_points, ass, lam, pH, temp, seq, res1, resn)
+            CVtrain, CVtest = loo_crossval(dexp, time_points, ass, lam, pH, temp, seq, res1, resn,
+                                           absolute_uptake=absolute_uptake)
             fout.write(f"{lam:.5e} {CVtrain:.6f} {CVtest:.6f}\n")
 
 
@@ -168,6 +173,7 @@ if __name__ == '__main__':
     seq: str
     res1: int
     resn: int
+    opts = None
 
     if len(sys.argv) > 1 and sys.argv[1].endswith(".json"):
         config = read_configuration(sys.argv[1])
@@ -225,5 +231,17 @@ if __name__ == '__main__':
         res1 = 1
         resn = len(seq)
 
+    # Uptake scale follows the normalization, as in exPfact.py: --norm_method 3
+    # supplies raw daltons, and cross-validation has no back-exchange mode, so
+    # such a run is fitted as absolute uptake with no back-exchange term.
+    absolute_uptake = opts is not None and opts.norm_method == "3"
+    if absolute_uptake:
+        log.warning(
+            "[ABS] --norm_method 3: fitting ABSOLUTE uptake (Da) with no "
+            "back-exchange term. lnP is biased upward and the reported errors "
+            "are in Da^2, so they are not comparable with normalized runs."
+        )
+
     log.info("Running cross-validation on input data.")
-    cross_validate(dexp, time_points, ass, lambdas, pH, temp, seq, res1, resn)
+    cross_validate(dexp, time_points, ass, lambdas, pH, temp, seq, res1, resn,
+                   absolute_uptake=absolute_uptake)
