@@ -488,22 +488,24 @@ def main(argv):
         config.setdefault("kint_reference", "3Ala")
         config.setdefault("absolute_uptake", False)
 
-    # ---------------- Uptake-scale validation ----------------
+    # ---------------- Uptake scale ----------------
     # The default forward model returns FRACTIONAL uptake in [0, 1]; the BX model
-    # returns absolute daltons. Raw-Da input with neither --bx-correct nor
-    # --absolute-uptake compares daltons against fractions and cannot converge.
+    # returns absolute daltons. --norm_method 3 supplies daltons, so the scale of
+    # the fit follows from the normalization alone:
+    #     norm 1/2              -> fractional
+    #     norm 3 + --bx-correct -> absolute, back-exchange modelled
+    #     norm 3, no BX         -> absolute, no back-exchange term (set here)
     _nm = config.get("norm_method")
     if (_nm is not None and str(_nm) == "3"
             and not config.get("bx_correct", False)
             and not config.get("absolute_uptake", False)):
-        raise ValueError(
-            "--norm_method 3 supplies unnormalized uptake in daltons, but without "
-            "--bx-correct the forward model predicts FRACTIONAL uptake in [0, 1]. "
-            "Fitting one against the other cannot converge and yields meaningless "
-            "protection factors. Use --bx-correct (recommended, where a fully "
-            "deuterated control exists), or --absolute-uptake to fit absolute uptake "
-            "with no back-exchange term (lnP will be biased upward), or "
-            "--norm_method 1/2 to work in fractional units."
+        config["absolute_uptake"] = True
+        log.warning(
+            "[ABS] --norm_method 3 with no back-exchange correction: fitting "
+            "ABSOLUTE uptake (Da) with no back-exchange term. Label lost to "
+            "back-exchange is absorbed into the protection factors, so lnP is "
+            "biased upward; use --bx-correct where a fully deuterated control "
+            "exists. Cost is reported in Da^2."
         )
     if config.get("absolute_uptake", False) and config.get("bx_correct", False):
         raise ValueError(
