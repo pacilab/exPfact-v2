@@ -1551,6 +1551,13 @@ class AnalysisTab(QWidget):
         list_buttons_layout.addWidget(clear_all_button)
         list_buttons_layout.addStretch()
         input_layout.addLayout(list_buttons_layout)
+
+        state_form = QFormLayout()
+        self.digestion_state_edit = QLineEdit()
+        self.digestion_state_edit.setPlaceholderText("Auto-detected if the file has a single state")
+        state_form.addRow("State (for DynamX CSV files):", self.digestion_state_edit)
+        input_layout.addLayout(state_form)
+
         layout.addWidget(input_group)
 
         run_options_layout = QHBoxLayout()
@@ -1665,12 +1672,16 @@ class AnalysisTab(QWidget):
             QMessageBox.warning(self, "Input Error", "At least one peptide assignment file is required.")
             return
         args = ["--sequence", seq_file, "--peptides"] + peptide_files
+        state = self.digestion_state_edit.text().strip()
+        if state:
+            args.extend(["--state", state])
         self.main_window._run_script("analyze_digestion.py", args)
 
     def _clear_digestion_inputs(self):
         """Clear all input fields in the Digestion Analysis tab."""
         self.analysis_seq_edit.clear()
         self.analysis_peptide_list.clear()
+        self.digestion_state_edit.clear()
 
     # --- Digestion Analysis Plotting ---
     def _create_plot_page(self, canvas):
