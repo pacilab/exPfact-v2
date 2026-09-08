@@ -9,9 +9,12 @@ Description:
     Parses an HXMS-format deuterium uptake file (METADATA/PTM/TITLE_TP
     table) and converts it into the file formats used by exPfact: a
     protein sequence file, a metadata summary, a peptide assignment
-    file, and a normalized (0-1) fractional uptake file. Uptake can be
-    normalized against the theoretical number of exchangeable amides or
-    against the empirical uptake at the final labeling timepoint.
+    file, and an uptake file. By default, uptake is normalized to a
+    fractional (0-1) scale, either against the theoretical number of
+    exchangeable amides or against the empirical uptake at the final
+    labeling timepoint. Alternatively, --norm-method none skips
+    normalization and writes the raw absolute deuteron uptake (Da),
+    e.g. for use with exPfact's --bx-correct fitting mode.
 
 Inputs:
     hxms_file (positional): path to the input HXMS file.
@@ -19,13 +22,13 @@ Inputs:
     --coverage-threshold: minimum peptide coverage fraction to keep (default 0.00).
     --n-term-exclude: number of N-terminal residues excluded from each
         peptide when counting exchangeable amides (default 1).
-    --norm-method: "theoretical" or "empirical" normalization strategy.
+    --norm-method: "theoretical", "empirical", or "none" (raw absolute Da).
 
 Outputs:
     <output_prefix>.seq         - protein sequence
     <output_prefix>_meta.txt    - experiment metadata (protein/state/T/pH/D2O%)
     <output_prefix>.ass         - peptide assignment file
-    <output_prefix>.dexp        - normalized fractional uptake file
+    <output_prefix>.dexp        - uptake file (fractional 0-1, or absolute Da if --norm-method none)
     <output_prefix>.envelope    - isotopic envelope data (when available)
 """
 
@@ -258,7 +261,10 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
     if not protein_seq:
         logger.warning("No protein sequence found in metadata. N_exchangeable calculation may be less accurate.")
 
-    logger.info(f"Converting HXMS absolute deuteron counts to ExPfact fractional uptake (0-1)")
+    if norm_method == "none":
+        logger.info(f"Keeping HXMS absolute deuteron counts (Da) unnormalized")
+    else:
+        logger.info(f"Converting HXMS absolute deuteron counts to ExPfact fractional uptake (0-1)")
     logger.info(f"Using n_term_exclude = {n_term_exclude}")
     logger.info(f"Normalization method: {norm_method}")
 
@@ -331,9 +337,11 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
             i = time_to_row.get(tp['time'])
             uptake_absolute = tp['uptake']
 
-            # Convert absolute deuteron count to fractional (0-1)
+            # Convert absolute deuteron count to fractional (0-1), or keep absolute if norm_method == "none"
             if not np.isnan(uptake_absolute):
-                if norm_method == "empirical" and peptide_id in peptide_final_uptake:
+                if norm_method == "none":
+                    uptake_fractional = uptake_absolute
+                elif norm_method == "empirical" and peptide_id in peptide_final_uptake:
                     # Empirical: divide by uptake at final timepoint
                     uptake_fractional = uptake_absolute / peptide_final_uptake[peptide_id]
                 elif n_exch > 0:
@@ -370,11 +378,13 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
     print(f"Generated {ass_file_path}")
 
     # ---- Write .dexp (convert time from seconds to hours for ExPfact)
+    # Time uses 9 decimal places so sub-second timepoints (down to ~microseconds)
+    # survive the seconds->hours conversion instead of rounding to 0.
     with open(dexp_file_path, 'w') as f:
         for i, t in enumerate(kept_times):
             t_hours = t / 3600.0  # Convert seconds to hours
             values = " ".join(f"{v:.6f}" for v in kept_uptake[i, :])
-            f.write(f"{t_hours:.6f} {values}\n")
+            f.write(f"{t_hours:.9f} {values}\n")
     print(f"Generated {dexp_file_path}")
 
     # ---- Write .envelope (if present originally) with same rows/cols as .dexp
@@ -386,7 +396,7 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
                     t_hours = t / 3600.0  # Convert seconds to hours
                     row_vals = [c if (c is not None) else "" for c in kept_envelope[i]]
                     # Use tabs to avoid commas in envelope strings breaking parsing
-                    f.write(f"{t_hours:.6f}\t" + "\t".join(row_vals) + "\n")
+                    f.write(f"{t_hours:.9f}\t" + "\t".join(row_vals) + "\n")
             print(f"Generated {envelope_file_path}")
         else:
             print("No envelope data to write (none present or dropped by coverage filter).")
@@ -394,7 +404,8 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
 def main():
     parser = argparse.ArgumentParser(
         description="Convert HXMS file to ExPfact input files. "
-                    "Converts absolute deuteron counts (HXMS) to fractional uptake 0-1 (ExPfact)."
+                    "By default converts absolute deuteron counts (HXMS) to fractional uptake 0-1 (ExPfact); "
+                    "use --norm-method none to keep raw absolute Da uptake."
     )
     parser.add_argument("hxms_file", type=str, help="Path to the input HXMS file.")
     parser.add_argument("output_prefix", type=str, help="Prefix for output files.")
@@ -402,8 +413,9 @@ def main():
                         help="Minimum fraction of peptide columns present to keep a time row (default: 0.00) no filtering.")
     parser.add_argument("--n-term-exclude", type=int, default=1,
                         help="Number of N-terminal residues to exclude from each peptide (default: 1)")
-    parser.add_argument("--norm-method", type=str, choices=["theoretical", "empirical"], default="theoretical",
-                        help="Normalization method: 'theoretical' divides by n_exchangeable, 'empirical' divides by uptake at final timepoint (default: theoretical)")
+    parser.add_argument("--norm-method", type=str, choices=["theoretical", "empirical", "none"], default="theoretical",
+                        help="Normalization method: 'theoretical' divides by n_exchangeable, 'empirical' divides by uptake at final timepoint, "
+                             "'none' keeps the raw absolute deuteron uptake (Da) unnormalized (default: theoretical)")
     args = parser.parse_args()
 
     if not os.path.exists(args.hxms_file):
