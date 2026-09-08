@@ -39,31 +39,32 @@ logging.basicConfig(level=logging.INFO, format='%(levelname)s: %(message)s')
 logger = logging.getLogger(__name__)
 
 
-def calculate_n_exchangeable(start: int, end: int, sequence: str) -> int:
+def calculate_n_exchangeable(start: int, end: int, sequence: str, n_term_exclude: int = 1) -> int:
     """
     Calculate the number of exchangeable amide hydrogens in a peptide.
 
-    Excludes the first N-terminal residue (standard HDX-MS practice).
+    Excludes N-terminal residues (default=1, standard HDX-MS practice).
 
     Parameters:
         start: Start residue position (1-based)
         end: End residue position (1-based, inclusive)
         sequence: Full protein sequence
+        n_term_exclude: Number of N-terminal residues to exclude (default=1)
 
     Returns:
         Number of exchangeable amide hydrogens
     """
     if not sequence or start < 1 or end > len(sequence):
         # If no sequence or invalid range, estimate conservatively
-        # Assume no prolines, subtract first N-terminal residue
+        # Assume no prolines, subtract N-terminal exclusion
         total_residues = end - start + 1
-        return max(0, total_residues - 1)
+        return max(0, total_residues - n_term_exclude)
 
     peptide_seq = sequence[start-1:end]
 
-    # Exclude first N-terminal residue (standard HDX-MS practice)
+    # Exclude N-terminal residues (standard HDX-MS practice)
     # The first residue has no amide NH to exchange
-    exchangeable_seq = peptide_seq[1:]
+    exchangeable_seq = peptide_seq[n_term_exclude:]
 
     # Count prolines in the exchangeable region
     # Proline has no exchangeable amide hydrogen
@@ -162,15 +163,20 @@ def convert_expfact_to_hxms(
     out_path: str,
     envelope_path: str | None = None,
     inf_token: str = "inf",
-    time_format: str = "sci"
+    time_format: str = "sci",
+    n_term_exclude: int = 1,
+    norm_method: str = "theoretical"
 ):
     if not os.path.exists(seq_path):
         raise FileNotFoundError(f"Missing {seq_path}")
     with open(seq_path, "r") as f:
         protein_sequence = f.read().strip()
 
-    logger.info(f"Converting ExPfact fractional uptake (0-1) to HXMS absolute deuteron counts")
-    logger.info(f"Excluding first N-terminal residue (standard HDX-MS practice)")
+    if norm_method == "none":
+        logger.info(f"Converting ExPfact raw uptake (Da) directly to HXMS absolute deuteron counts")
+    else:
+        logger.info(f"Converting ExPfact fractional uptake (0-1) to HXMS absolute deuteron counts")
+    logger.info(f"Excluding {n_term_exclude} N-terminal residue(s) (standard HDX-MS practice)")
 
     meta_in = read_meta_file(meta_path)
     meta = {
@@ -216,7 +222,7 @@ def convert_expfact_to_hxms(
     for j in range(n_peptides):
         start = int(ass_df.loc[j, "start"])
         end = int(ass_df.loc[j, "end"])
-        n_exch = calculate_n_exchangeable(start, end, protein_sequence)
+        n_exch = calculate_n_exchangeable(start, end, protein_sequence, n_term_exclude=n_term_exclude)
         n_exchangeable_list.append(n_exch)
 
     # Log n_exchangeable statistics
@@ -238,8 +244,10 @@ def convert_expfact_to_hxms(
             if uptake_fractional is None or (isinstance(uptake_fractional, float) and math.isnan(uptake_fractional)):
                 continue
 
-            # Convert fractional (0-1) to absolute deuteron count
-            if n_exch > 0:
+            # Convert fractional (0-1) to absolute deuteron count unless norm_method == 'none' (already absolute)
+            if norm_method == "none":
+                uptake_absolute = uptake_fractional
+            elif n_exch > 0:
                 uptake_absolute = uptake_fractional * n_exch
             else:
                 uptake_absolute = uptake_fractional  # Keep as-is if n_exch is 0
@@ -295,6 +303,8 @@ def main():
     p.add_argument("-o", "--output", default=None, help="Output .hxms file (default: <ass basename>.hxms)")
     p.add_argument("--inf-token", default="inf", help="String token for infinite time (default: 'inf').")
     p.add_argument("--time-format", choices=["sci", "fixed"], default="sci", help="Time number format (default: sci -> 1.000000e-03).")
+    p.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default: 1)")
+    p.add_argument("--norm-method", choices=["theoretical", "empirical", "none"], default="theoretical", help="Normalization method used in .dexp file ('none' means values are already raw absolute Da counts).")
     args = p.parse_args()
 
     out_path = args.output or (os.path.splitext(os.path.basename(args.ass))[0] + ".hxms")
@@ -307,7 +317,9 @@ def main():
         envelope_path=args.envelope,
         out_path=out_path,
         inf_token=args.inf_token,
-        time_format=args.time_format
+        time_format=args.time_format,
+        n_term_exclude=args.n_term_exclude,
+        norm_method=args.norm_method
     )
 
 if __name__ == "__main__":
