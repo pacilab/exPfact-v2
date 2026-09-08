@@ -613,6 +613,7 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
 
     pH = _float_or_none(gen.get("pH", "Not specified"))
     harmonic_factor = float(gen.get("Harmonic penalty", "0.0"))
+    absolute_uptake = gen.get("Uptake scale", "").startswith("Absolute")
     n_term_exclude = int(gen.get("N-terminal exclude", "1"))
     output_prefix = gen.get("Output prefix", "output")
     n_rep = int(gen.get("Replicates", "1"))
@@ -712,6 +713,7 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
         "temperature": temperature,
         "pH": pH,
         "harmonic_factor": harmonic_factor,
+        "absolute_uptake": absolute_uptake,
         "n_term_exclude": n_term_exclude,
         "output": output_prefix,
         "n_rep": n_rep,
