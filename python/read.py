@@ -808,6 +808,46 @@ def get_dynamix_states(csv_path: Union[str, Path]) -> List[str]:
     return sorted(set(str(s) for s in df["State"] if pd.notna(s)))
 
 
+def read_dynamix_peptides(csv_path: Union[str, Path], state: str) -> List[Tuple[int, int]]:
+    """
+    Extract unique (start, end) peptide spans for a given state from a
+    DynamX CSV file.
+
+    Works for both the cluster format (raw per-charge-state data) and the
+    state format (already-aggregated Uptake column) -- both share the
+    Start/End/State columns this only reads, so no format flag is needed.
+
+    Parameters
+    ----------
+    csv_path : str or Path
+        Path to the DynamX CSV file (cluster or state format).
+    state : str
+        State name to extract (must match a value in the 'State' column).
+
+    Returns
+    -------
+    List[Tuple[int, int]]
+        Unique (start, end) peptide spans, in order of first appearance.
+    """
+    import pandas as pd
+
+    df = pd.read_csv(csv_path)
+    data = df[df["State"].astype(str) == str(state)]
+    if data.empty:
+        available = sorted(set(str(s) for s in df["State"] if pd.notna(s)))
+        raise ValueError(
+            f"State '{state}' not found in DynamX file. "
+            f"Available states: {available}"
+        )
+
+    peptides: List[Tuple[int, int]] = []
+    for start, end in zip(data["Start"], data["End"]):
+        pair = (int(start), int(end))
+        if pair not in peptides:
+            peptides.append(pair)
+    return peptides
+
+
 def read_dynamix(
     csv_path: Union[str, Path],
     state: str,
