@@ -221,6 +221,7 @@ def write_fitting_settings(
     tau_lower: Optional[float] = None,
     tau_upper: Optional[float] = None,
     bx_joint_drop_last: bool = False,
+    absolute_uptake: bool = False,
 ) -> None:
     """
     Write all fitting settings to a plain text file.
@@ -330,6 +331,7 @@ def write_fitting_settings(
         f.write(f"Temperature: {temperature} K\n" if temperature else "Temperature: Not specified\n")
         f.write(f"pH: {pH}\n" if pH else "pH: Not specified\n")
         f.write(f"Harmonic penalty: {harmonic_factor}\n")
+        f.write(f"Uptake scale: {'Absolute (Da), no back-exchange term' if absolute_uptake else 'Fractional (0-1)'}\n")
         f.write(f"N-terminal exclude: {n_term_exclude}\n")
         f.write(f"Output prefix: {output_prefix}\n")
         f.write(f"Replicates: {n_rep}\n")
