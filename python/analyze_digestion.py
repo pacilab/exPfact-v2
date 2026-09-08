@@ -13,7 +13,11 @@ Description:
 
 Inputs:
     --sequence  master protein sequence file (.seq or .fasta)
-    --peptides  one or more peptide assignment files (.ass)
+    --peptides  one or more peptide files: .ass assignment files and/or
+                DynamX CSV files (cluster or state format, auto-detected
+                by .csv extension)
+    --state     experimental state to use for any DynamX CSV inputs
+                (auto-selected if a given file has only one state)
 
 Outputs:
     A single JSON object printed to stdout, keyed by peptide-file basename,
@@ -26,6 +30,8 @@ import json
 import numpy as np
 from collections import Counter
 import os
+
+from read import get_dynamix_states, read_dynamix_peptides
 
 def read_sequence(seq_file: str) -> str:
     """Reads a protein sequence from a .seq or .fasta file, cleaning all whitespace."""
@@ -50,6 +56,19 @@ def read_assignments(assignment_file: str) -> list:
                 except (ValueError, IndexError):
                     continue
     return peptides
+
+def read_dynamix_file(csv_file: str, state: str = None) -> list:
+    """Reads peptide (start, end) spans from a DynamX CSV file (cluster or state format)."""
+    if not state:
+        available = get_dynamix_states(csv_file)
+        if len(available) == 1:
+            state = available[0]
+        else:
+            raise ValueError(
+                f"--state is required for DynamX file '{csv_file}' "
+                f"(multiple states found: {available})"
+            )
+    return read_dynamix_peptides(csv_file, state)
 
 def analyze_peptides(sequence: str, peptides: list) -> dict:
     """Performs all analyses for a single peptide list."""
@@ -101,7 +120,8 @@ def analyze_peptides(sequence: str, peptides: list) -> dict:
 def main():
     parser = argparse.ArgumentParser(description="Analyze proteolytic digestion against a protein sequence.")
     parser.add_argument("--sequence", required=True, help="Path to the master protein sequence file (.seq or .fasta).")
-    parser.add_argument("--peptides", required=True, nargs='+', help="Path to one or more peptide assignment files (.ass).")
+    parser.add_argument("--peptides", required=True, nargs='+', help="Path to one or more peptide files: .ass assignment files and/or DynamX CSV files (.csv).")
+    parser.add_argument("--state", default=None, help="Experimental state to use for any DynamX CSV inputs (auto-selected if a file has only one state).")
     args = parser.parse_args()
 
     try:
@@ -113,7 +133,10 @@ def main():
     all_results = {}
     for peptide_file in args.peptides:
         try:
-            peptides = read_assignments(peptide_file)
+            if peptide_file.lower().endswith(".csv"):
+                peptides = read_dynamix_file(peptide_file, args.state)
+            else:
+                peptides = read_assignments(peptide_file)
             analysis_results = analyze_peptides(sequence, peptides)
             filename_key = os.path.basename(peptide_file)
             all_results[filename_key] = analysis_results
