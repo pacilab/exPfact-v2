@@ -956,6 +956,19 @@ class ExpfactTab(QWidget):
         self.bx_enable_cb = QCheckBox("Enable BX correction (--bx-correct)")
         form.addRow(self.bx_enable_cb)
 
+        # --- Absolute uptake, no BX term (mutually exclusive with the above) ---
+        self.absolute_uptake_cb = QCheckBox(
+            "No BX correction, fit absolute uptake in Da (--absolute-uptake)"
+        )
+        self.absolute_uptake_cb.setToolTip(
+            "Use with raw-Da input when no fully deuterated control exists.\n"
+            "The forward model becomes Eq. (7) with tau = 0, so label lost to\n"
+            "back-exchange is absorbed into the protection factors and lnP is\n"
+            "biased upward. Prefer BX correction where a control is available."
+        )
+        self.absolute_uptake_cb.toggled.connect(self._on_absolute_uptake_toggled)
+        form.addRow(self.absolute_uptake_cb)
+
         # --- Strategy: 2 options ---
         self.bx_mode_combo = QComboBox()
         self.bx_mode_combo.addItems([
@@ -1075,7 +1088,33 @@ class ExpfactTab(QWidget):
                         item.flags() | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
                     )
 
+        if hasattr(self, "absolute_uptake_cb"):
+            if on and self.absolute_uptake_cb.isChecked():
+                self.absolute_uptake_cb.setChecked(False)
+            self.absolute_uptake_cb.setEnabled(not on)
+
         self._on_bx_mode_changed(self.bx_mode_combo.currentIndex())
+
+    def _on_absolute_uptake_toggled(self, on: bool) -> None:
+        """Absolute-uptake mode: mutually exclusive with BX, and requires raw Da."""
+        if on and self.bx_enable_cb.isChecked():
+            self.bx_enable_cb.setChecked(False)
+        self.bx_enable_cb.setEnabled(not on)
+
+        if hasattr(self, "dynamix_norm_combo"):
+            model = self.dynamix_norm_combo.model()
+            if on:
+                self.dynamix_norm_combo.setCurrentIndex(2)
+                for i in [0, 1]:
+                    item = model.item(i)
+                    item.setFlags(item.flags() & ~Qt.ItemFlag.ItemIsEnabled)
+            elif not self.bx_enable_cb.isChecked():
+                for i in [0, 1]:
+                    item = model.item(i)
+                    item.setFlags(
+                        item.flags() | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
+                    )
+        self._update_bx_status_label()
 
     def _on_bx_mode_changed(self, idx: int) -> None:
         """Show/hide MaxD source section and joint-mode options based on selected strategy."""
@@ -1086,10 +1125,16 @@ class ExpfactTab(QWidget):
     def _update_bx_status_label(self) -> None:
         """Refresh the context-sensitive info label below the BX controls."""
         if not self.bx_enable_cb.isChecked():
-            self.bx_status_label.setText(
-                "When enabled: DynamX --norm_method is forced to 3 (raw Da); "
-                "outputs include .tau and .bx_pct."
-            )
+            if getattr(self, "absolute_uptake_cb", None) and self.absolute_uptake_cb.isChecked():
+                self.bx_status_label.setText(
+                    "Absolute-uptake mode: --norm_method forced to 3 (raw Da), cost in "
+                    "Da\u00b2. Back-exchange is not modelled, so lnP is biased upward."
+                )
+            else:
+                self.bx_status_label.setText(
+                    "When enabled: DynamX --norm_method is forced to 3 (raw Da); "
+                    "outputs include .tau and .bx_pct."
+                )
             return
         idx = self.bx_mode_combo.currentIndex()
         if idx == 1:
@@ -1439,6 +1484,7 @@ class ExpfactTab(QWidget):
             self.expfact_tol_spin.setValue(config["tolerance"])
 
         # --- Back-exchange correction ---
+        self.absolute_uptake_cb.setChecked(bool(config.get("absolute_uptake")))
         self.bx_enable_cb.setChecked(bool(config.get("bx_correct")))
         if config.get("bx_correct"):
             bx_mode = config.get("bx_mode")
@@ -1579,6 +1625,17 @@ class ExpfactTab(QWidget):
             args.extend(["--anneal-config", self._anneal_config_path])
 
         # --- Back-Exchange correction args ---
+        if self.absolute_uptake_cb.isChecked():
+            # Absolute-Da fit with no back-exchange term: requires raw-Da input.
+            if use_dynamix:
+                if "--norm_method" in args:
+                    i = args.index("--norm_method")
+                    args[i + 1] = "3"
+                if "--d2o_perc" in args:
+                    i = args.index("--d2o_perc")
+                    del args[i:i + 2]
+            args.append("--absolute-uptake")
+
         if self.bx_enable_cb.isChecked():
             mode_idx = self.bx_mode_combo.currentIndex()  # 0=Based on MaxD, 1=No MaxD
 
