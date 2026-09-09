@@ -714,7 +714,6 @@ class ExpfactTab(QWidget):
     def _on_dynamix_norm_changed(self, idx: int) -> None:
         """Show D2O% field only when normalization method 1 is selected."""
         self._dynamix_d2o_widget.setVisible(idx == 0)
-        self._refresh_uptake_scale()
 
     def _ensure_python_dir_on_path(self) -> None:
         import sys
@@ -957,19 +956,6 @@ class ExpfactTab(QWidget):
         self.bx_enable_cb = QCheckBox("Enable BX correction (--bx-correct)")
         form.addRow(self.bx_enable_cb)
 
-        # --- Absolute-uptake indicator (set automatically from normalization) ---
-        self.absolute_uptake_cb = QCheckBox(
-            "Fit absolute uptake in Da, no back-exchange term (--absolute-uptake)"
-        )
-        self.absolute_uptake_cb.setEnabled(False)
-        self.absolute_uptake_cb.setToolTip(
-            "Set automatically: raw-Da input (--norm_method 3) with BX correction\n"
-            "off is fitted in absolute daltons. Label lost to back-exchange is then\n"
-            "absorbed into the protection factors, so lnP is biased upward; enable\n"
-            "BX correction where a fully deuterated control exists."
-        )
-        form.addRow(self.absolute_uptake_cb)
-
         # --- Strategy: 2 options ---
         self.bx_mode_combo = QComboBox()
         self.bx_mode_combo.addItems([
@@ -1089,22 +1075,7 @@ class ExpfactTab(QWidget):
                         item.flags() | Qt.ItemFlag.ItemIsEnabled | Qt.ItemFlag.ItemIsSelectable
                     )
 
-        self._refresh_uptake_scale()
         self._on_bx_mode_changed(self.bx_mode_combo.currentIndex())
-
-    def _refresh_uptake_scale(self) -> None:
-        """Resolve the uptake scale from normalization and BX:
-
-        norm 1/2               -> fractional
-        norm 3 + BX correction -> absolute, back-exchange modelled
-        norm 3, no BX          -> absolute, no back-exchange term
-        """
-        if not hasattr(self, "absolute_uptake_cb"):
-            return
-        raw = (hasattr(self, "dynamix_norm_combo")
-               and self.dynamix_norm_combo.currentIndex() == 2)
-        self.absolute_uptake_cb.setChecked(raw and not self.bx_enable_cb.isChecked())
-        self._update_bx_status_label()
 
     def _on_bx_mode_changed(self, idx: int) -> None:
         """Show/hide MaxD source section and joint-mode options based on selected strategy."""
@@ -1115,16 +1086,10 @@ class ExpfactTab(QWidget):
     def _update_bx_status_label(self) -> None:
         """Refresh the context-sensitive info label below the BX controls."""
         if not self.bx_enable_cb.isChecked():
-            if getattr(self, "absolute_uptake_cb", None) and self.absolute_uptake_cb.isChecked():
-                self.bx_status_label.setText(
-                    "Raw Da (--norm_method 3) with BX off: fitted as absolute uptake, "
-                    "cost in Da\u00b2. Back-exchange is not modelled, so lnP is biased upward."
-                )
-            else:
-                self.bx_status_label.setText(
-                    "When enabled: DynamX --norm_method is forced to 3 (raw Da); "
-                    "outputs include .tau and .bx_pct."
-                )
+            self.bx_status_label.setText(
+                "When enabled: DynamX --norm_method is forced to 3 (raw Da); "
+                "outputs include .tau and .bx_pct."
+            )
             return
         idx = self.bx_mode_combo.currentIndex()
         if idx == 1:
@@ -1475,7 +1440,6 @@ class ExpfactTab(QWidget):
 
         # --- Back-exchange correction ---
         self.bx_enable_cb.setChecked(bool(config.get("bx_correct")))
-        self._refresh_uptake_scale()
         if config.get("bx_correct"):
             bx_mode = config.get("bx_mode")
             self.bx_mode_combo.setCurrentIndex(1 if bx_mode == "joint" else 0)
