@@ -478,6 +478,25 @@ def main(argv):
         config.setdefault("bx_joint_drop_last", False)
         config.setdefault("kint_reference", "3Ala")
 
+    # ---------------- Uptake-scale validation ----------------
+    # The forward model predicts FRACTIONAL uptake in [0, 1]; only the BX model
+    # predicts absolute daltons. --norm_method 3 supplies daltons, so without
+    # --bx-correct the fit compares daltons against fractions: it cannot converge
+    # and the protection factors it returns are meaningless. Refuse the run.
+    _nm = config.get("norm_method")
+    if _nm is not None and str(_nm) == "3" and not config.get("bx_correct", False):
+        raise ValueError(
+            "--norm_method 3 supplies unnormalized uptake in daltons, but the "
+            "forward model predicts FRACTIONAL uptake in [0, 1] unless "
+            "back-exchange correction is enabled. Fitting one against the other "
+            "cannot converge and yields meaningless protection factors. Use "
+            "--bx-correct with raw-Da input (the correction is then explicit), or "
+            "--norm_method 1/2 to work in fractional units (the fully deuterated "
+            "reference of method 2 corrects back-exchange implicitly). Fitting "
+            "uptake data with no back-exchange correction of either kind reports "
+            "label lost during workup as protection and is not supported."
+        )
+
     # ---------------- Back-exchange (BX) validation ----------------
     if config.get("bx_correct", False):
         # BX must use raw Da input (norm_method=3 in DynamX mode).
