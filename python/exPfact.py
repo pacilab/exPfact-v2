@@ -661,9 +661,15 @@ def main(argv):
             raise ValueError(f"Invalid --exclude format: {e}")
 
         original_count = len(assignments)
+        keep_mask = np.array([int(a[0]) not in set(exclude_indices) for a in assignments])
         config["dexp"], assignments, config["weights"], excluded_peptides = filter_peptides(
             config["dexp"], assignments, exclude_indices, config.get("weights")
         )
+        # The MaxD array is built per peptide before this point (from an explicit
+        # file or from the final timepoint), so it must be filtered alongside dexp
+        # or the back-exchange pre-fit sees a length mismatch.
+        if config.get("maxd") is not None and len(config["maxd"]) == original_count:
+            config["maxd"] = np.asarray(config["maxd"])[keep_mask]
 
         if excluded_peptides:
             log.info(f"Excluded {len(excluded_peptides)} peptides: {excluded_peptides}")
