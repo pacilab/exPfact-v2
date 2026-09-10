@@ -513,6 +513,8 @@ def plot_kinetic_curves(
     raw: bool = False,
     maxd: Optional[np.ndarray] = None,
     show_maxd: bool = False,
+    n_ex: Optional[np.ndarray] = None,
+    show_theoretical_max: bool = False,
 ) -> None:
     """
     Write a multi-page PDF of per-peptide kinetic D-uptake curves.
@@ -575,6 +577,12 @@ def plot_kinetic_curves(
                     ax.axhline(maxd[pep_idx], color="gray", linestyle="--", lw=1.2,
                                alpha=0.8, label=f"MaxD ({maxd[pep_idx]:.2f} Da)", zorder=4)
 
+                # ── theoretical maximum deuteration (N_ex) ────────────────
+                if show_theoretical_max and n_ex is not None and pep_idx < len(n_ex):
+                    ax.axhline(n_ex[pep_idx], color="purple", linestyle=":", lw=1.2,
+                               alpha=0.8,
+                               label=f"Theoretical max ({n_ex[pep_idx]:.0f} Da)", zorder=4)
+
                 # ── subplot title ─────────────────────────────────────────
                 if peptide_info and pep_idx < len(peptide_info):
                     pep_id, start, end, seq = peptide_info[pep_idx]
@@ -623,6 +631,8 @@ def plot_kinetic_curves_together(
     all_maxd: Optional[List[Optional[np.ndarray]]] = None,
     shared_maxd: Optional[np.ndarray] = None,
     show_maxd: bool = False,
+    n_ex: Optional[np.ndarray] = None,
+    show_theoretical_max: bool = False,
 ) -> None:
     """
     Write a single multi-page PDF with all pfact files overlaid on each peptide subplot.
@@ -673,6 +683,12 @@ def plot_kinetic_curves_together(
                 for ci, (curves, label) in enumerate(zip(all_curves, labels)):
                     ax.plot(t_display, curves[pep_idx], "-", lw=2,
                             color=colors[ci], label=label, alpha=0.9)
+
+                # ── theoretical maximum deuteration (N_ex) ────────────────
+                if show_theoretical_max and n_ex is not None and pep_idx < len(n_ex):
+                    ax.axhline(n_ex[pep_idx], color="purple", linestyle=":", lw=1.2,
+                               alpha=0.8,
+                               label=f"Theoretical max ({n_ex[pep_idx]:.0f} Da)", zorder=4)
 
                 # ── MaxD horizontal line ──────────────────────────────────
                 if show_maxd:
@@ -837,6 +853,11 @@ def main() -> None:
                         help="Overlay all pfact files on the same plots (requires 2+ files)")
     parser.add_argument("--raw", action="store_true",
                         help="Plot absolute D-uptake in Da instead of fractional 0–1")
+    parser.add_argument("--show_theoretical_max", action="store_true",
+                        help="Draw a dotted horizontal line at the theoretical maximum "
+                             "deuteration per peptide (N_ex, its count of exchangeable "
+                             "amides). The gap between this and the MaxD line is the label "
+                             "lost to back-exchange. Raw (Da) display only.")
     parser.add_argument("--show_maxd", action="store_true",
                         help="Draw a dashed horizontal line at the MaxD per peptide. "
                              "In bx folder mode: read from bx_pct.csv. "
@@ -1033,6 +1054,19 @@ def main() -> None:
     # MaxD is an experimental quantity (last labeling timepoint), same for all
     # folders since they all fit the same data.  Prefer the measured last-tp
     # from the dexp overlay; fall back to the first folder's MaxD from bx_pct.csv.
+    # ── theoretical maximum deuteration per peptide (N_ex) ────────────────────
+    # Depends only on the sequence and the peptide map, so it is shared by every
+    # folder; computed from the first valid lnP purely to identify non-exchangeable
+    # positions (prolines and the excluded N-terminal residues).
+    n_ex_arr: Optional[np.ndarray] = None
+    if args.show_theoretical_max:
+        if not is_raw:
+            logger.warning("--show_theoretical_max applies to raw (Da) display only; "
+                           "ignoring it for fractional plots.")
+        else:
+            n_ex_arr = compute_n_ex_per_peptide(lnP, kint, assignments,
+                                                args.n_term_exclude)
+
     shared_maxd: Optional[np.ndarray] = None
     if args.show_maxd and is_raw:
         if dexp_matrix is not None:
@@ -1049,6 +1083,7 @@ def main() -> None:
         output_prefix=args.output, peptide_info=peptide_info,
         dexp=dexp_matrix, dexp_times=dexp_times_display,
         raw=is_raw, show_maxd=args.show_maxd,
+        n_ex=n_ex_arr, show_theoretical_max=bool(args.show_theoretical_max and is_raw),
     )
 
     if args.plot_together and len(all_curves) > 1:
