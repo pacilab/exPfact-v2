@@ -1293,6 +1293,22 @@ class AnalysisTab(QWidget):
         )
         layout.addWidget(self.kc_show_maxd_checkbox)
 
+        self.kc_show_theomax_checkbox = QCheckBox(
+            "Show theoretical maximum (dotted line at the exchangeable-amide count per peptide)"
+        )
+        self.kc_show_theomax_checkbox.setToolTip(
+            "Draws a dotted horizontal line at N_ex, the number of exchangeable amides\n"
+            "in each peptide, which is the uptake it would show if no label were lost.\n"
+            "The gap between this line and the MaxD line is the back-exchange loss.\n"
+            "Applies to raw (Da) display only."
+        )
+        self.kc_show_theomax_checkbox.setEnabled(self.kc_raw_checkbox.isChecked())
+        self.kc_raw_checkbox.toggled.connect(self.kc_show_theomax_checkbox.setEnabled)
+        self.kc_raw_checkbox.toggled.connect(
+            lambda on: None if on else self.kc_show_theomax_checkbox.setChecked(False)
+        )
+        layout.addWidget(self.kc_show_theomax_checkbox)
+
         # ── Run button ────────────────────────────────────────────────────────
         run_btn_layout = QHBoxLayout()
         run_btn_layout.addStretch()
@@ -1487,6 +1503,9 @@ class AnalysisTab(QWidget):
 
         if self.kc_show_maxd_checkbox.isChecked():
             args.append("--show_maxd")
+
+        if self.kc_show_theomax_checkbox.isChecked():
+            args.append("--show_theoretical_max")
 
         if self.kc_overlay_dexp_radio.isChecked():
             dexp_path = self.kc_dexp_edit.text().strip()
