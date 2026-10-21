@@ -6,13 +6,13 @@ Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
 LICENSE file at the project root for the full license text.
 
 Description:
-    Runs one python/ script at a time as an asyncio subprocess, the same
-    way the PyQt GUI's QProcess did: same interpreter, PYTHONPATH and
-    PYTHONHOME removed from the environment, stdout+stderr merged, working
-    directory = results directory. Output is streamed line by line to a
+    Runs one python/ script at a time as an asyncio subprocess: same
+    interpreter, PYTHONPATH and PYTHONHOME removed from the environment,
+    stdout+stderr merged, working directory = the folder the caller gives
+    (the results directory, or a fit's own run folder). Output is streamed line by line to a
     callback, and a JSON object printed by the script (e.g. MD2Pfact.py
     --json-output) is parsed out of the buffered
-    output at the end, exactly like the PyQt GUI.
+    output at the end.
 
     Each script starts in its own process group (a new session on POSIX, a
     new process group on Windows), so Stop ends the whole tree: the script,
@@ -52,6 +52,7 @@ class Job:
     started: float = field(default_factory=time.monotonic)
     process: Optional[asyncio.subprocess.Process] = None
     cancelled: bool = False
+    kill_timer: Optional[asyncio.TimerHandle] = None   # pending SIGKILL after Stop
 
 
 LineCallback = Callable[[str, str], None]          # (text, kind) kind: out|cmd|err|info|ok
@@ -62,7 +63,7 @@ FinishCallback = Callable[[JobResult], Awaitable[None] | None]
 
 
 def _extract_json(buffer: str) -> Optional[Any]:
-    """First '{' to last '}' of the whole output, as the PyQt GUI did."""
+    """First '{' to last '}' of the whole output."""
     start, end = buffer.find("{"), buffer.rfind("}")
     if start == -1 or end == -1 or end < start:
         return None
@@ -142,9 +143,12 @@ class ScriptRunner:
             assert proc.stdout is not None
             while True:
                 try:
-                    raw = await proc.stdout.readline()
-                except ValueError:   # a single line longer than the limit: take what is buffered
-                    raw = await proc.stdout.read(MAX_LINE_BYTES)
+                    raw = await proc.stdout.readuntil(b"\n")
+                except asyncio.IncompleteReadError as exc:   # end of output (last line may lack \n)
+                    raw = exc.partial
+                except asyncio.LimitOverrunError as exc:
+                    # a line longer than the limit: pass it on in pieces (readline would drop it)
+                    raw = await proc.stdout.read(max(exc.consumed, 1))
                 if not raw:
                     break
                 line = raw.decode(errors="ignore").rstrip("\n")
@@ -158,6 +162,11 @@ class ScriptRunner:
         except Exception as exc:  # spawn failure
             self.on_line(f"Could not start {script}: {exc}", "err")
 
+        if self.job.kill_timer is not None:
+            # the job is over: never let the pending SIGKILL reach a later process that
+            # reuses this group id; kill stragglers that ignored SIGTERM now instead
+            self.job.kill_timer.cancel()
+            _signal_tree(self.job.process.pid, force=True)
         job = self.job
         self.job = None
         elapsed = time.monotonic() - job.started
@@ -192,8 +201,11 @@ class ScriptRunner:
             self.job.cancelled = True
             pid = self.job.process.pid
             _signal_tree(pid, force=False)
+            if self.job.kill_timer is not None:   # Stop pressed again: one timer only
+                self.job.kill_timer.cancel()
             try:
-                asyncio.get_running_loop().call_later(KILL_GRACE_S, _signal_tree, pid, True)
+                self.job.kill_timer = asyncio.get_running_loop().call_later(
+                    KILL_GRACE_S, _signal_tree, pid, True)
             except RuntimeError:     # no loop (shutdown): kill at once
                 _signal_tree(pid, force=True)
 

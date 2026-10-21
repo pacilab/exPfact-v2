@@ -71,3 +71,17 @@ def test_stop_kills_grandchildren(monkeypatch):
             time.sleep(0.1)
         assert not _alive(parent)
         assert not _alive(child), "grandchild survived Stop"
+
+
+def test_long_line_is_split_not_dropped(monkeypatch):
+    with tempfile.TemporaryDirectory() as tmp:
+        script = Path(tmp) / "long.py"
+        n = 3 * runner_mod.MAX_LINE_BYTES
+        script.write_text(f"print('x' * {n}); print('END')")
+        monkeypatch.setattr(runner_mod, "script_path", lambda name: str(script))
+        lines: list[str] = []
+        r = runner_mod.ScriptRunner(on_line=lambda t, k: lines.append(t), on_state=lambda: None)
+        result = asyncio.run(r.run("long.py", [], tmp))
+        assert result.ok
+        assert sum(len(t) for t in lines if set(t) == {"x"}) == n
+        assert "END" in lines
