@@ -361,6 +361,9 @@ def uptake_curves(
     lnp = bundle.best_lnp if source == "best" else bundle.mean_lnp
     if lnp is None:
         lnp = bundle.best_lnp if bundle.best_lnp is not None else bundle.mean_lnp
+    if bundle.per_replicate_tau and lnp is not bundle.best_lnp:
+        notes.append("Joint back-exchange mode fits a separate τ for every replicate; the mean "
+                     "profile is predicted with the best replicate's τ, so its curves are approximate.")
 
     fitted = fitted_times = None
     if source == "best" and bundle.best_dpred is not None:

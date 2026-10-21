@@ -25,6 +25,7 @@ Outputs:
 from __future__ import annotations
 
 import csv
+import json
 import math
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -33,6 +34,7 @@ from typing import Any
 import numpy as np
 
 from . import bridge
+from .cache import LRUCache
 from .units import NON_EXCHANGEABLE
 
 # ── file-name conventions ────────────────────────────────────────────────────
@@ -134,12 +136,19 @@ def read_matrix_file(path: Path) -> tuple[np.ndarray, np.ndarray]:
 
 
 def read_scores_csv(path: Path) -> dict[str, list[float]]:
-    """Read `<prefix>_all_scores.csv` (Replicate, Cost_with_harm, Cost_no_harm)."""
+    """
+    Read `<prefix>_all_scores.csv` (Replicate, Cost_with_harm, Cost_no_harm).
+
+    Replicates whose Status is failed or not_converged wrote no files and are
+    left out; older files without a Status column are read whole.
+    """
     replicate: list[float] = []
     with_harm: list[float] = []
     no_harm: list[float] = []
     with open(path, newline="") as fh:
         for row in csv.DictReader(fh):
+            if row.get("Status") in ("failed", "not_converged"):
+                continue
             replicate.append(float(row.get("Replicate", "nan")))
             with_harm.append(float(row.get("Cost_with_harm", "nan")))
             no_harm.append(float(row.get("Cost_no_harm", "nan")))
@@ -226,6 +235,13 @@ class ExperimentalData:
     source: str                          # human-readable provenance
     steps: list[str] = field(default_factory=list)
     warnings: list[str] = field(default_factory=list)
+    weights: np.ndarray | None = None    # fit weights, same shape as dexp, when the run used them
+
+    def sq_residuals(self, pred: np.ndarray) -> np.ndarray:
+        """(pred - dexp)^2 weighted as in the fit's cost, 0 where dexp is missing."""
+        valid = ~np.isnan(self.dexp)
+        sq = np.where(valid, (pred - np.nan_to_num(self.dexp)) ** 2, 0.0)
+        return sq * self.weights if self.weights is not None else sq
 
 
 def reconstruct_experimental(
@@ -288,6 +304,28 @@ def reconstruct_experimental(
         return None
 
     scale = "Da" if (norm_method in (None, "3")) else "fraction"
+    if not dynamix_raw and settings.get("dexp_scale") == "fraction":
+        scale = "fraction"   # a legacy 0-1 .dexp the fit rescaled by N_j (--dexp-scale fraction)
+
+    # ── fit weights (exPfact.py --weights): same rows/columns as the uptake ──
+    weights = None
+    if settings.get("weights_file"):
+        w_path = _resolve_input_path(settings.get("weights_file"), run_dir, base)
+        if w_path is None:
+            warnings.append(
+                "The fit used a weights file that cannot be found; residuals are shown "
+                "unweighted and will not reproduce the fit's cost."
+            )
+        else:
+            weights, _ = bridge.read_dexp(w_path)
+            if weights.shape != dexp.shape:
+                warnings.append(
+                    f"The weights file {w_path.name} has shape {weights.shape}, the uptake data "
+                    f"{dexp.shape}; weights are ignored."
+                )
+                weights = None
+            else:
+                steps.append(f"Fit weights read from {w_path.name}")
 
     # ── peptide exclusion (exPfact.py: read.filter_peptides) ─────────────────
     exclude = settings.get("exclude")
@@ -297,6 +335,8 @@ def reconstruct_experimental(
             keep = np.array([int(a[0]) not in set(idx) for a in assignments])
             dexp = dexp[keep]
             assignments = assignments[keep]
+            if weights is not None:
+                weights = weights[keep]
             steps.append(f"Excluded {len(idx)} peptide(s) recorded in the settings file")
 
     # ── fraction -> daltons by N_j (exPfact.py, absolute-uptake refactor) ────
@@ -324,10 +364,12 @@ def reconstruct_experimental(
         if mode == "maxd" and not settings.get("maxd_file"):
             dexp = dexp[:, :-1]
             times = times[:-1]
+            weights = weights[:, :-1] if weights is not None else None
             steps.append("BX 'maxd' mode: last timepoint used as MaxD and removed from the fit")
         elif mode == "joint" and settings.get("bx_joint_drop_last"):
             dexp = dexp[:, :-1]
             times = times[:-1]
+            weights = weights[:, :-1] if weights is not None else None
             steps.append("BX joint mode with drop-last: last timepoint removed from the fit")
 
     if settings.get("interpolate"):
@@ -359,6 +401,7 @@ def reconstruct_experimental(
         source=source,
         steps=steps,
         warnings=warnings,
+        weights=weights,
     )
 
 
@@ -460,9 +503,31 @@ class RunBundle:
     def replicate_diff_path(self, stem: str) -> Path:
         return self.path / f"{stem}.diff"
 
+    @property
+    def per_replicate_tau(self) -> bool:
+        """Joint BX mode fits one tau vector per replicate."""
+        return bool(self.settings.get("bx_correct")) and \
+            (self.settings.get("bx_mode") or "").lower() == "joint"
+
+    def tau_for(self, stem: str | None) -> np.ndarray | None:
+        """The tau belonging to replicate *stem* (its own .tau in joint mode), else the run's."""
+        if stem:
+            own = self.path / f"{stem}.tau"
+            if own.is_file():
+                return read_two_column(own)
+        return self.tau_hr
+
 
 def _fit_rescaled_by_nj(run_dir: Path) -> bool:
-    """Whether the settings file records the fraction-to-daltons rescale by N_j."""
+    """Whether the fit rescaled a fraction to daltons by N_j: from <prefix>_run.json
+    when the run wrote one, else from the settings file's text (older runs)."""
+    for manifest in sorted(run_dir.glob("*_run.json")):
+        try:
+            model = json.loads(manifest.read_text()).get("model", {})
+        except (OSError, ValueError):
+            continue
+        if "uptake_scale_input" in model:
+            return str(model["uptake_scale_input"]).startswith("fraction")
     path = _find_settings(run_dir)
     if path is None:
         return False
@@ -511,12 +576,12 @@ def _infer_prefix(run_dir: Path, leaderboard: list[tuple[str, float]]) -> str:
 
 def _load_global_tau(run_dir: Path) -> np.ndarray | None:
     """
-    Load the run-level tau.
-
-    Joint BX mode writes a per-replicate ``<stem>.tau`` alongside each
-    ``<stem>.pfact``; the run-level file is the one whose stem does not
-    match a .pfact. Prefer the best replicate's tau when it exists, since
-    that is the tau belonging to the solution we display as 'best'.
+    Load the run-level tau: the fallback when the best replicate has no
+    ``<stem>.tau`` of its own (MaxD mode, where tau is shared by every
+    replicate). It is the ``.tau`` file whose stem does not match a .pfact.
+    exPfact.py rewrites it with the best replicate's tau after a
+    multi-replicate run; older joint-mode runs stored replicate 1's tau
+    there, which is why load_run prefers ``<best stem>.tau``.
     """
     pfact_stems = {p.stem for p in run_dir.glob("*.pfact")}
     tau_files = sorted(run_dir.glob("*.tau"))
@@ -532,7 +597,7 @@ def is_run_folder(path: Path) -> bool:
 
 
 # module-level cache: resolved path -> (signature, bundle)
-_CACHE: dict[str, tuple[tuple, RunBundle]] = {}
+_CACHE = LRUCache(16)     # path -> (signature, RunBundle)
 
 
 def _signature(run_dir: Path) -> tuple:
@@ -549,6 +614,11 @@ def _signature(run_dir: Path) -> tuple:
 def load_run(path: str | Path, use_cache: bool = True) -> RunBundle:
     """Load (and cache) every artifact of the ExPfact run folder at *path*."""
     run_dir = Path(path).expanduser().resolve()
+    with _CACHE.key_lock(str(run_dir)):   # concurrent requests for one run load it once
+        return _load_run(run_dir, use_cache)
+
+
+def _load_run(run_dir: Path, use_cache: bool) -> RunBundle:
     if not run_dir.is_dir():
         raise RunLoadError(f"{run_dir} is not a directory")
     if not is_run_folder(run_dir):

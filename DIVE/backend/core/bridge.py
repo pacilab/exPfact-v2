@@ -39,6 +39,7 @@ if str(EXPFACT_PYTHON) not in sys.path:
     sys.path.insert(0, str(EXPFACT_PYTHON))
 
 # ── canonical ExPfact readers ────────────────────────────────────────────────
+from validation import InputError, validate_assignments  # noqa: E402
 from read import (  # noqa: E402
     read_assignments,
     read_seq,
@@ -111,6 +112,8 @@ __all__ = [
     "PROJECT_ROOT",
     "EXPFACT_PYTHON",
     "read_assignments",
+    "validate_assignments",
+    "InputError",
     "read_seq",
     "read_pfact",
     "read_kint",

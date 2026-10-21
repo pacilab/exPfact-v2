@@ -55,6 +55,7 @@ import numpy as np
 from scipy.stats import gaussian_kde, pearsonr, spearmanr
 
 from . import recompute as rc
+from .cache import LRUCache
 from .loaders import RunBundle
 from .replicates import (
     NativePredictor,
@@ -291,7 +292,7 @@ class Analysis:
     predictor_error: str | None
 
 
-_CACHE: dict[tuple, Analysis] = {}
+_CACHE = LRUCache(32)     # (path, ...) -> Analysis
 
 
 def analyse(bundle: RunBundle, keep_p: float = KEEP_P, n_boot: int = N_BOOT,
@@ -303,6 +304,11 @@ def analyse(bundle: RunBundle, keep_p: float = KEEP_P, n_boot: int = N_BOOT,
     """
     if runs not in RUNS:
         raise ValueError(f"runs must be one of {RUNS}, not {runs!r}")
+    with _CACHE.key_lock(str(bundle.path)):
+        return _analyse(bundle, keep_p, n_boot, runs)
+
+
+def _analyse(bundle: RunBundle, keep_p: float, n_boot: int, runs: str) -> Analysis:
     reps = load_replicates(bundle)
     key = (str(bundle.path), id(reps), round(keep_p, 6), n_boot, runs)
     if key in _CACHE:
@@ -378,8 +384,7 @@ def _score(a: Analysis, lnp: np.ndarray) -> np.ndarray | None:
         return None
     exp = a.bundle.experimental
     pred = a.predictor.predict(lnp, exp.times_hr)
-    valid = ~np.isnan(exp.dexp)
-    return np.where(valid, (pred - np.nan_to_num(exp.dexp)) ** 2, 0.0).sum(axis=1)
+    return exp.sq_residuals(pred).sum(axis=1)
 
 
 def _profile_from(a: Analysis, values: np.ndarray) -> np.ndarray:

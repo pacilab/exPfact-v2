@@ -103,8 +103,8 @@ def infer_kint_reference(bundle: RunBundle) -> tuple[str | None, float | None]:
     """
     Determine which kint reference a run actually used, from its own output.
 
-    exPfact's settings writer does not persist the reference model, but the
-    choice is recoverable: re-evaluating the forward model with the correct
+    Older runs do not record the reference model (newer settings files do),
+    but the choice is recoverable: re-evaluating the forward model with the correct
     reference reproduces the run's stored .Dpred to numerical precision,
     while the wrong reference does not. This tests both references against
     the run's own best prediction and returns the winner when it is
@@ -120,6 +120,11 @@ def infer_kint_reference(bundle: RunBundle) -> tuple[str | None, float | None]:
         or bundle.best_dpred_times_hr is None
         or bundle.assignments is None
     ):
+        return None, None
+    try:   # never evaluate the bounds-unchecked kernel on out-of-range peptides
+        bridge.validate_assignments(bundle.assignments, len(bundle.sequence),
+                                    int(bundle.settings.get("n_term_exclude", 1) or 0))
+    except bridge.InputError:
         return None, None
 
     settings = bundle.settings
@@ -218,6 +223,15 @@ def build_context(
 
     settings = bundle.settings
     notes: list[str] = []
+    n_term_exclude = int(settings.get("n_term_exclude", 1) or 0)
+    if bundle.assignments is not None:
+        # Peptide ranges index the rate array inside the compiled kernel, which
+        # does no bounds checking. Checked first, before anything (including the
+        # kint-reference inference below) evaluates the forward model.
+        try:
+            bridge.validate_assignments(bundle.assignments, len(bundle.sequence), n_term_exclude)
+        except bridge.InputError as exc:
+            raise RecomputeError(f"The run's peptide assignments do not fit its sequence: {exc}") from exc
 
     temp = temperature if temperature is not None else settings.get("temperature")
     ph = pH if pH is not None else settings.get("pH")
@@ -229,9 +243,12 @@ def build_context(
 
     if kint_reference:
         ref, ref_source = kint_reference, "user"
+    elif settings.get("kint_reference_recorded") and settings.get("kint_reference"):
+        # newer runs record the reference in the settings file (and run.json)
+        ref, ref_source = settings["kint_reference"], "settings"
     else:
-        # exPfact does not persist the reference model, so recover it from the
-        # run's own output before falling back to weaker evidence.
+        # older runs did not record the reference model, so recover it from
+        # the run's own output before falling back to weaker evidence.
         inferred, residual = infer_kint_reference(bundle)
         recovered = _annealing_kint_reference(bundle.path)
         if inferred:
@@ -261,8 +278,6 @@ def build_context(
         1, len(seq), seq, float(temp), float(ph), reference=ref
     )
     kint = np.asarray(kint, dtype=float)
-
-    n_term_exclude = int(settings.get("n_term_exclude", 1) or 0)
 
     kback = None
     q_ph = q_temp = None

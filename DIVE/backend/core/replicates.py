@@ -32,6 +32,7 @@ from pathlib import Path
 import numpy as np
 
 from . import recompute as rc
+from .cache import LRUCache
 from .loaders import RunBundle, read_two_column
 from .units import NON_EXCHANGEABLE
 
@@ -186,7 +187,7 @@ class ReplicateSet:
         return int(np.argmin(self.cost))
 
 
-_CACHE: dict[str, tuple[tuple, ReplicateSet]] = {}
+_CACHE = LRUCache(16)     # path -> (signature, ReplicateSet)
 
 
 def _recorded_costs(bundle: RunBundle, stems: list[str]) -> np.ndarray | None:
@@ -208,6 +209,11 @@ def _recorded_costs(bundle: RunBundle, stems: list[str]) -> np.ndarray | None:
 
 def load_replicates(bundle: RunBundle) -> ReplicateSet:
     """Read (and cache) every replicate of *bundle*."""
+    with _CACHE.key_lock(str(bundle.path)):
+        return _load_replicates(bundle)
+
+
+def _load_replicates(bundle: RunBundle) -> ReplicateSet:
     key = str(bundle.path)
     sig = (len(bundle.leaderboard), bundle.leaderboard[0] if bundle.leaderboard else None,
            bundle.path.stat().st_mtime_ns)
@@ -229,7 +235,6 @@ def load_replicates(bundle: RunBundle) -> ReplicateSet:
 
     dexp = exp.dexp
     valid = ~np.isnan(dexp)
-    filled = np.nan_to_num(dexp)
     n_pep = dexp.shape[0]
 
     profiles, ssr, preds, kept, skipped = [], [], [], [], []
@@ -245,7 +250,7 @@ def load_replicates(bundle: RunBundle) -> ReplicateSet:
         prof = _fast_matrix(pf)
         profiles.append(prof[:, 1])
         preds.append(pred)
-        ssr.append(np.where(valid, (pred - filled) ** 2, 0.0).sum(axis=1))
+        ssr.append(exp.sq_residuals(pred).sum(axis=1))   # weighted like the fit's cost
         kept.append(stem)
 
     if len(kept) < 10:

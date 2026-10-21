@@ -34,6 +34,8 @@ from typing import Any, Callable
 import numpy as np
 from scipy.spatial.distance import cdist
 
+from .cache import LRUCache
+
 PCA_VARIANCE = 0.80
 MCS_FRAC, MCS_FLOOR = 0.02, 10
 N_BOOT = 30
@@ -43,7 +45,7 @@ DEFINING_DELTA = 1.0
 SEED = 0
 BOOT_SEED0 = 1000
 
-_CACHE: dict[tuple, dict] = {}
+_CACHE = LRUCache(32)     # (path, ...) -> clustering payload
 
 
 def clear_cache() -> None:
@@ -152,6 +154,12 @@ def run_clustering(a, *, min_cluster_size_: int | None = None, pca_variance: flo
                    n_boot: int = N_BOOT, embedding: str = "pca",
                    progress: Callable[[int, int], None] | None = None) -> dict[str, Any]:
     """Cluster the basis runs of analysis *a*; cached per settings."""
+    with _CACHE.key_lock(str(a.bundle.path)):
+        return _run_clustering(a, min_cluster_size_=min_cluster_size_, pca_variance=pca_variance,
+                               n_boot=n_boot, embedding=embedding, progress=progress)
+
+
+def _run_clustering(a, *, min_cluster_size_, pca_variance, n_boot, embedding, progress) -> dict[str, Any]:
     key = (str(a.bundle.path), id(a.reps), a.runs, round(a.keep_p, 6), min_cluster_size_, pca_variance, n_boot,
            embedding)
     if key in _CACHE:
