@@ -24,7 +24,7 @@ Outputs:
 
 import numpy as np
 from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import List, Optional
 
 
 def write_pfact(fout_name: str, params: np.ndarray) -> None:
@@ -110,7 +110,8 @@ def write_dpred(
     dpred: np.ndarray,
     times: List[float],
     eps: float = 0.0,
-    suffix: str = ".Dpred"
+    suffix: str = ".Dpred",
+    upper=None,
 ) -> None:
     """
     Write predicted deuterium uptake to file.
@@ -127,21 +128,35 @@ def write_dpred(
         Gaussian noise std for simulation. Default is 0.
     suffix : str, optional
         File suffix. Default is '.Dpred'.
+    upper : float or np.ndarray, optional
+        Physical ceiling applied after noise is added: 1.0 for fractional
+        output, or the per-peptide exchangeable-amide count (one value per
+        row of *dpred*) for absolute output in Da. None leaves the values
+        unbounded above. Noisy values are always clipped at 0 from below.
     """
     output_array = np.insert(dpred, 0, times, axis=0)
     if eps > 0:
         noise = np.random.normal(scale=eps, size=output_array[1:].shape)
         output_array[1:] += noise
-        np.clip(output_array[1:], 0, 1, out=output_array[1:])  # Ensure values ∈ [0, 1]
+        ceiling = None
+        if upper is not None:
+            ceiling = np.asarray(upper, dtype=float)
+            if ceiling.ndim == 1:
+                ceiling = ceiling[:, np.newaxis]
+        np.clip(output_array[1:], 0, ceiling, out=output_array[1:])
     np.savetxt(output_file + suffix, output_array.T, fmt='%.7g')
 
 
-def write_diff(outfile: str, dpred: np.ndarray, dexp: np.ndarray) -> None:
+def write_diff(outfile: str, dpred: np.ndarray, dexp: np.ndarray,
+               weights: Optional[np.ndarray] = None) -> None:
     """
-    Write per-peptide RMS difference between prediction and experiment.
+    Write per-peptide mean squared difference between prediction and experiment.
 
     NaN values in *dexp* (missing measurements) are skipped so that
-    only observed time points contribute to each peptide's error.
+    only observed time points contribute to each peptide's error. When
+    *weights* are given, each squared residual is weighted exactly as in
+    the optimizer's cost (calculate_rms), so rankings built from .diff
+    files agree with the fit.
 
     Parameters
     ----------
@@ -152,10 +167,15 @@ def write_diff(outfile: str, dpred: np.ndarray, dexp: np.ndarray) -> None:
     dexp : np.ndarray
         Experimental uptake array (peptides × timepoints).  May contain
         NaN for unmeasured peptide/time-point combinations.
+    weights : np.ndarray, optional
+        Weight matrix with the same shape as *dexp*.
     """
+    sq = (np.asarray(dpred, dtype=float) - np.asarray(dexp, dtype=float)) ** 2
+    if weights is not None:
+        sq = sq * np.asarray(weights, dtype=float)
     with open(outfile + '.diff', 'w') as f:
-        for i, (pred, exp) in enumerate(zip(dpred, dexp)):
-            cost = np.nanmean((pred - exp) ** 2)
+        for i, row in enumerate(sq):
+            cost = np.nanmean(row) if np.isfinite(row).any() else np.nan
             f.write(f"{i + 1} {cost:.8e}\n")
 
 
@@ -222,6 +242,10 @@ def write_fitting_settings(
     tau_lower: Optional[float] = None,
     tau_upper: Optional[float] = None,
     bx_joint_drop_last: bool = False,
+    kint_reference: str = "3Ala",
+    dexp_scale: str = "Da",
+    dynamix_format: Optional[str] = None,
+    base_seed: Optional[int] = None,
 ) -> None:
     """
     Write all fitting settings to a plain text file.
@@ -280,6 +304,14 @@ def write_fitting_settings(
         Whether PCHIP interpolation was applied to fill NaN values.
     kinetic_fill : bool
         Whether 1-phase kinetic filling was applied to fill NaN values.
+    kint_reference : str
+        Intrinsic-rate reference model ('3Ala' or 'PDLA').
+    dexp_scale : str
+        Scale of a --dexp input ('Da' or 'fraction'); ignored for DynamX input.
+    dynamix_format : Optional[str]
+        DynamX export format actually parsed ('cluster' or 'state').
+    base_seed : Optional[int]
+        Base random seed the replicate seeds were derived from.
     """
     timestamp = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
     separator = "=" * 80
@@ -312,6 +344,11 @@ def write_fitting_settings(
         f.write(f"Sequence: {sequence_file or 'Not specified'}\n")
         f.write(f"Initial pfact: {pfact_file or 'None'}\n")
         f.write(f"Weights: {weights_file or 'None'}\n")
+        if not dynamix_file:
+            f.write(f"Input uptake scale: {dexp_scale}\n")
+            f.write("Uptake scale fitted: absolute (Da)"
+                    + (" - rescaled from the normalized fraction by N_j\n"
+                       if dexp_scale == "fraction" else "\n"))
         f.write("\n")
 
         # DynamX Input Section (only written when DynamX mode was used)
@@ -320,6 +357,8 @@ def write_fitting_settings(
             f.write("[DYNAMIX INPUT]\n")
             f.write(f"DynamX CSV: {dynamix_file}\n")
             f.write(f"State: {dynamix_state or 'Not specified'}\n")
+            if dynamix_format:
+                f.write(f"Export format: {dynamix_format}\n")
             f.write(f"Normalization method: {dynamix_norm_method} ({norm_labels.get(dynamix_norm_method, 'unknown')})\n")
             # ExPfact 2 fits absolute uptake throughout; methods 1 and 2 are
             # rescaled by the exchangeable-amide count before the fit.
@@ -337,12 +376,15 @@ def write_fitting_settings(
         f.write(f"pH: {pH}\n" if pH else "pH: Not specified\n")
         f.write(f"Harmonic penalty: {harmonic_factor}\n")
         f.write(f"N-terminal exclude: {n_term_exclude}\n")
+        f.write(f"kint reference: {kint_reference}\n")
         f.write(f"Output prefix: {output_prefix}\n")
         f.write(f"Replicates: {n_rep}\n")
         f.write(f"Cores: {n_cores}\n")
         f.write(f"Base directory: {base_dir or 'Current working directory'}\n")
         f.write(f"PCHIP interpolation: {'Yes' if interpolate else 'No'}\n")
         f.write(f"Kinetic fill (1-phase): {'Yes' if kinetic_fill else 'No'}\n")
+        if base_seed is not None:
+            f.write(f"Base seed: {base_seed}\n")
         if excluded_peptides:
             f.write(f"Excluded peptides: {excluded_peptides}\n")
             f.write(f"Number excluded: {len(excluded_peptides)}\n")

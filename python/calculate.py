@@ -81,13 +81,14 @@ def calculate_rms(dpred: np.ndarray, dexp: np.ndarray, nj: int, weights: Optiona
     Returns
     -------
     float
-        Weighted residual mean square.  Returns 0.0 when no valid
-        observations exist.
+        Weighted residual mean square. NaN when no valid observations
+        exist: an empty dataset has no cost, not a perfect one, so a fit
+        on it ends as a failed (non-finite) replicate.
     """
     valid_mask = ~np.isnan(dexp)
     n_valid = valid_mask.sum()
     if n_valid == 0:
-        return 0.0
+        return float("nan")
     diff_sq = np.where(valid_mask, (dpred - dexp) ** 2, 0.0)
     if weights is not None:
         diff_sq *= weights

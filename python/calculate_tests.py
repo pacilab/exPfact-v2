@@ -80,7 +80,7 @@ def test_random_search(kint, search_steps, pfactor_filter, dexp, time_points,
     that prolines are correclty identified and set to -1.0 """
     score_array = do_random_search(kint, search_steps, pfactor_filter, dexp,
                                    time_points, assignments,
-                                   harmonic_term, prolines, weights, seed)
+                                   harmonic_term, prolines, weights, seed=seed)
 
     assert len(score_array) == search_steps
     for i in range(len(score_array)):
@@ -92,9 +92,11 @@ def test_random_search(kint, search_steps, pfactor_filter, dexp, time_points,
      np.array([0., 99999.]),
      np.array([-1., 5e+03, 2e+05, 5e+03, 1e+02]),
      np.array([[1, 1, 5], [2, 3, 5]]),
-     np.array([[0., 1.], [0., 1.]]))
+     # absolute uptake (Da): 4 and 2 exchangeable amides after the N-terminal one
+     np.array([[0., 4.], [0., 2.]]))
 ])
 def test_predict_dexp(pfact, time_points, kint, assignments, expected):
-    """ Checks that the deuterium uptake is 0 at time 0 and 1 at long times """
+    """ Checks that the deuterium uptake is 0 at time 0 and reaches each
+    peptide's exchangeable-amide count (Da) at long times """
     dpred = predict_dexp(pfact, time_points, kint, assignments)
     np.testing.assert_array_equal(dpred, expected)

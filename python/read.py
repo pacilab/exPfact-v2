@@ -10,7 +10,7 @@ Description:
     suite: peptide assignments, protein sequences, MaxD (fully
     deuterated control) values, protection factors, intrinsic exchange
     rates, labeling time points, experimental uptake (.dexp/DynamX),
-    and fitting-settings configuration files.
+    and fitting-settings files.
 
 Inputs:
     Paths to the various exPfact file formats (.ass, .seq, .pfact,
@@ -22,7 +22,6 @@ Outputs:
 """
 
 import ast
-import json
 import os
 import numpy as np
 from pathlib import Path
@@ -66,10 +65,13 @@ def read_seq(seq_file: Union[str, Path]) -> str:
     Returns
     -------
     str
-        Amino acid sequence as a string.
+        Amino acid sequence as a string. FASTA header lines ('>...') are
+        skipped and wrapped lines are joined, so a FASTA file reads the
+        same as a one-line .seq file.
     """
     with open(seq_file, 'r') as f:
-        return f.read().strip()
+        lines = [ln.strip() for ln in f if not ln.lstrip().startswith(">")]
+    return "".join("".join(lines).split())
 
 
 def read_maxd(maxd_file: Union[str, Path]) -> np.ndarray:
@@ -121,19 +123,40 @@ def read_pfact(pfact_file: Union[str, Path]) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        1D array of ln(P) values. Proline residues (represented as 0 or -1
-        in the file) are normalized to -1.
+        1D array of ln(P) values, index i holding residue i + 1. -1 marks a
+        non-exchangeable residue (proline, N-terminus, not fitted); every
+        other value, 0 included, is a real ln(P).
+
+    Raises
+    ------
+    InputError
+        If a line has fewer than two columns or the residue numbers are not
+        1, 2, 3, ... with no gaps, duplicates or reordering (values are
+        positional, so a gap would shift every later residue).
     """
+    from validation import InputError
+
     values = []
     with open(pfact_file, 'r') as f:
-        for line in f:
-            parts = line.strip().split()
-            if len(parts) >= 2:
+        for line_no, line in enumerate(f, 1):
+            parts = line.split()
+            if not parts or parts[0].startswith('#'):
+                continue
+            if len(parts) < 2:
+                raise InputError(f"{pfact_file}, line {line_no}: expected '<residue> <ln(P)>', "
+                                 f"got '{line.strip()}'.")
+            try:
+                resnum = float(parts[0])
                 val = float(parts[1])
-                # Normalize proline representation: both 0 and -1 mean "not optimized"
-                if val == 0:
-                    val = -1
-                values.append(val)
+            except ValueError:
+                raise InputError(f"{pfact_file}, line {line_no}: '{line.strip()}' is not numeric.") from None
+            expected = len(values) + 1
+            if resnum != expected:
+                raise InputError(
+                    f"{pfact_file}, line {line_no}: residue {parts[0]} found where residue {expected} "
+                    f"was expected. Residues must be numbered 1, 2, 3, ... with no gaps; "
+                    f"write -1 for residues without a value.")
+            values.append(val)
     return np.array(values, dtype=float)
 
 
@@ -171,9 +194,9 @@ def read_time_points(time_points_file: Union[str, Path]) -> np.ndarray:
     Returns
     -------
     np.ndarray
-        1D array of time points.
+        1D array of time points (also for a file holding a single time).
     """
-    return np.loadtxt(time_points_file, dtype=float)
+    return np.atleast_1d(np.loadtxt(time_points_file, dtype=float))
 
 
 def read_dexp(dexp_file: Union[str, Path]) -> Tuple[np.ndarray, np.ndarray]:
@@ -194,14 +217,23 @@ def read_dexp(dexp_file: Union[str, Path]) -> Tuple[np.ndarray, np.ndarray]:
     time_data = []
 
     with open(dexp_file, 'r') as f:
-        for line in f:
+        for lineno, line in enumerate(f, 1):
             tokens = line.strip().split()
-            if len(tokens) >= 2:
-                time_data.append(float(tokens[0]))
-                uptake_values = [float(val) for val in tokens[1:]]
-                uptake_data.append(uptake_values)
+            if len(tokens) >= 2 and not tokens[0].startswith("#"):
+                try:
+                    values = [float(val) for val in tokens]
+                except ValueError as exc:
+                    raise ValueError(f"{dexp_file}, line {lineno}: {exc}") from None
+                if uptake_data and len(values) - 1 != len(uptake_data[0]):
+                    raise ValueError(
+                        f"{dexp_file}, line {lineno}: {len(values) - 1} uptake values, but the "
+                        f"first row has {len(uptake_data[0])}. Every row needs one value per "
+                        f"peptide (use nan for a missing measurement)."
+                    )
+                time_data.append(values[0])
+                uptake_data.append(values[1:])
 
-    return np.array(uptake_data).T, np.array(time_data, dtype=float)
+    return np.array(uptake_data, dtype=float).T, np.array(time_data, dtype=float)
 
 
 def interpolate_dexp(
@@ -597,6 +629,7 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
     sequence_file = _none(inp.get("Sequence"))
     pfact_file = _none(inp.get("Initial pfact"))
     weights_file = _none(inp.get("Weights"))
+    dexp_scale = inp.get("Input uptake scale", "Da")
 
     # --- DYNAMIX INPUT ---
     dyn = raw.get("DYNAMIX INPUT", {})
@@ -606,6 +639,7 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
     dynamix_norm_method = norm_raw.split()[0] if norm_raw else None
     dynamix_d2o_perc = _float_or_none(dyn.get("D2O%", "None"))
     dynamix_input_time_unit = dyn.get("Input time unit", "min")
+    dynamix_format = dyn.get("Export format", "auto")
 
     # --- GENERAL SETTINGS ---
     gen = raw.get("GENERAL SETTINGS", {})
@@ -619,6 +653,10 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
     pH = _float_or_none(gen.get("pH", "Not specified"))
     harmonic_factor = float(gen.get("Harmonic penalty", "0.0"))
     n_term_exclude = int(gen.get("N-terminal exclude", "1"))
+    kint_reference_recorded = "kint reference" in gen
+    kint_reference = gen.get("kint reference", "3Ala")
+    seed_str = _none(gen.get("Base seed", "None"))
+    seed = int(seed_str) if seed_str is not None else None
     output_prefix = gen.get("Output prefix", "output")
     n_rep = int(gen.get("Replicates", "1"))
     n_cores = int(gen.get("Cores", "1"))
@@ -707,6 +745,11 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
         "dynamix_norm_method": dynamix_norm_method,
         "dynamix_d2o_perc": dynamix_d2o_perc,
         "dynamix_input_time_unit": dynamix_input_time_unit,
+        "dynamix_format": dynamix_format,
+        "kint_reference": kint_reference,
+        "kint_reference_recorded": kint_reference_recorded,
+        "dexp_scale": dexp_scale,
+        "seed": seed,
         "bx_correct": bx_correct,
         "bx_mode": bx_mode,
         "quench_pH": quench_pH,
@@ -716,50 +759,6 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
         "tau_upper": tau_upper,
         "bx_joint_drop_last": bx_joint_drop_last,
     }
-    return config
-
-
-def read_configuration(config_file: Union[str, Path]) -> Dict[str, Any]:
-    """
-    Reads a JSON config file and loads associated data files.
-
-    Parameters
-    ----------
-    config_file : str or Path
-        Path to a configuration JSON file.
-
-    Returns
-    -------
-    Dict[str, Any]
-        Dictionary containing loaded configuration and data arrays.
-    """
-    with open(config_file, 'r') as f:
-        config_json = json.load(f)
-
-    base_path = Path(config_json['base'])
-    get_path = lambda key: base_path / config_json[key]
-
-    config: Dict[str, Any] = {
-        'base': str(base_path),
-        'assignments': read_assignments(get_path('assignments_file')),
-        'dexp': None,
-        'times': None,
-        'harmonic_factor': config_json['harmonic_term'],
-        'kint': read_kint(get_path('kint_file')),
-        'output': config_json['output_file'],
-        'pfact': '',
-        'predict': config_json['predict'],
-        'random_search': config_json['do_random_search'],
-        'random_search_steps': config_json['random_search_steps'],
-        'time_points': config_json['time_points_file'],
-        'tolerance': config_json['tolerance']
-    }
-
-    config['dexp'], config['times'] = read_dexp(get_path('dexp_file'))
-
-    if config_json.get('pfact_file'):
-        config['pfact'] = read_pfact(get_path('pfact_file'))
-
     return config
 
 
@@ -879,7 +878,17 @@ def read_dynamix(
         return t * to_sec[from_unit] * from_sec[to_unit]
 
     alldata = pd.read_csv(csv_path)
+    required = ["State", "Start", "End", "Sequence", "Center", "z", "Exposure"]
+    if norm_method == "1":
+        required.append("MaxUptake")
+    missing = [c for c in required if c not in alldata.columns]
+    if missing:
+        hint = (" This looks like a DynamX state export; use --dynamix-format state."
+                if "Uptake" in alldata.columns else "")
+        raise ValueError(f"DynamX cluster file is missing required columns: {missing}.{hint}")
     alldata["Dt"] = alldata["Center"] * alldata["z"] - alldata["z"]
+    # Every comparison below uses this rounded column, never the raw Exposure,
+    # so exposures stored with more than two decimals still match.
     alldata["Time"] = alldata["Exposure"].round(2)
 
     times_raw = np.sort(alldata["Time"].dropna().unique())
@@ -905,8 +914,9 @@ def read_dynamix(
         final_time = times_raw[-1]
         back_exs = []
         for seq in set(alldata["Sequence"]):
-            sub = alldata[(alldata["Sequence"] == seq) & (alldata["Exposure"] == final_time)]
-            if not sub.empty and sub["MHP"].notna().all() and sub["MaxUptake"].notna().all():
+            sub = alldata[(alldata["Sequence"] == seq) & (alldata["Time"] == final_time)]
+            if ("MHP" in sub and "MaxUptake" in sub and not sub.empty
+                    and sub["MHP"].notna().all() and sub["MaxUptake"].notna().all()):
                 fd = sub["Dt"].dropna().mean()
                 mhp = sub["MHP"].dropna().mean()
                 maxu = sub["MaxUptake"].dropna().mean()
@@ -929,27 +939,38 @@ def read_dynamix(
         sub = data[(data["Start"] == start) & (data["End"] == end)]
         control = float(sub[sub["Time"] == times_raw[0]]["Dt"].mean())
 
+        denom = None  # method 3: no normalization
         if norm_method == "1":
-            max_uptake = (d2o_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
-            max_uptake_arr[i] = max_uptake
+            denom = (d2o_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
+            max_uptake_arr[i] = denom
         elif norm_method == "2":
             fd = float(sub[sub["Time"] == times_raw[-1]]["Dt"].mean(skipna=True))
-            max_uptake = fd if not np.isnan(fd) else (back_ex_perc / 100.0) * float(sub["MaxUptake"].iloc[0])
-            max_uptake_arr[i] = max_uptake - control
-        else:
-            max_uptake = None  # method 3: no normalization
+            if np.isnan(fd):
+                maxu = float(sub["MaxUptake"].iloc[0]) if "MaxUptake" in sub else np.nan
+                fd = (back_ex_perc / 100.0) * maxu
+            denom = fd - control
+            max_uptake_arr[i] = denom
+        if denom is not None and not (np.isfinite(denom) and denom > 0):
+            # A zero or missing reference cannot normalize: keep the peptide as
+            # missing data rather than dividing by zero or inventing a value.
+            print(f"Warning: peptide {start}-{end}: normalization reference is {denom} "
+                  f"(needs > 0); its uptake is treated as missing.")
+            dexp_arr[i, :] = np.nan
+            continue
 
         for j, t in enumerate(output_times):
             data_t = sub[sub["Time"] == t]
             if not data_t.empty:
                 if norm_method == "1":
-                    dt = (float(data_t["Dt"].mean()) - control) / max_uptake
+                    dt = (float(data_t["Dt"].mean()) - control) / denom
                 elif norm_method == "2":
-                    dt = float(((data_t["Dt"] - control) / (max_uptake - control)).mean())
+                    dt = float(((data_t["Dt"] - control) / denom).mean())
                 else:
                     dt = float(data_t["Dt"].mean()) - control
 
-                dexp_arr[i, j] = min(max(dt, 0.0), 1.0) if norm_method in ("1", "2") else dt
+                if norm_method in ("1", "2") and not np.isnan(dt):
+                    dt = min(max(dt, 0.0), 1.0)
+                dexp_arr[i, j] = dt
             else:
                 dexp_arr[i, j] = np.nan
 
@@ -1060,6 +1081,11 @@ def read_dynamix_state(
             else:
                 max_ref = float(sub["Uptake"].max())
             max_uptake_arr[i] = max_ref
+            if not (np.isfinite(max_ref) and max_ref > 0):
+                print(f"Warning: peptide {start}-{end}: normalization reference is {max_ref} "
+                      f"(needs > 0); its uptake is treated as missing.")
+                dexp_arr[i, :] = np.nan
+                continue
         elif norm_method == "2":
             max_ref = float(sub["Uptake"].max())
             if max_ref == 0 or np.isnan(max_ref):
@@ -1086,3 +1112,39 @@ def read_dynamix_state(
     )
 
     return dexp_arr, converted_times, assignments_arr, max_uptake_arr
+
+
+def detect_dynamix_format(csv_path: Union[str, Path]) -> str:
+    """Return 'cluster' (Center/z columns) or 'state' (Uptake column) for a DynamX CSV."""
+    import pandas as pd
+    cols = set(pd.read_csv(csv_path, nrows=0).columns)
+    if {"Center", "z"} <= cols:
+        return "cluster"
+    if "Uptake" in cols:
+        return "state"
+    raise ValueError(
+        f"{csv_path} is not a DynamX CSV: expected Center/z (cluster export) "
+        f"or Uptake (state export) columns."
+    )
+
+
+def load_dynamix(
+    csv_path: Union[str, Path],
+    state: str,
+    norm_method: str,
+    d2o_perc: float = None,
+    input_time_unit: str = "min",
+    output_time_unit: str = "hr",
+    fmt: str = "auto",
+) -> Tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray, str]:
+    """
+    Read a DynamX cluster or state export, choosing the parser from *fmt*
+    ('cluster', 'state' or 'auto' = detect from the columns). Returns the
+    four arrays of read_dynamix() plus the format actually used.
+    """
+    if fmt == "auto":
+        fmt = detect_dynamix_format(csv_path)
+    reader = read_dynamix if fmt == "cluster" else read_dynamix_state
+    dexp, times, ass, maxu = reader(csv_path, state, norm_method, d2o_perc,
+                                    input_time_unit, output_time_unit)
+    return dexp, times, ass, maxu, fmt
