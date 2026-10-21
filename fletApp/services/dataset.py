@@ -92,11 +92,12 @@ def detect_csv_format(csv_path: str) -> str:
     return detect_dynamix_format(csv_path)
 
 
-def _check(ds: "Dataset") -> "Dataset":
+def _check(ds: "Dataset", n_term_exclude: int = 1) -> "Dataset":
     """Run the same content checks exPfact.py runs, recording blockers and warnings."""
     from validation import InputError, validate_dataset
     try:
-        ds.notes.extend(validate_dataset(ds.dexp, ds.times, ds.assignments, ds.sequence))
+        ds.notes.extend(validate_dataset(ds.dexp, ds.times, ds.assignments, ds.sequence,
+                                         n_term_exclude=n_term_exclude))
     except InputError as exc:
         ds.issues.append(str(exc))
     return ds
@@ -109,7 +110,7 @@ def read_sequence(path: str) -> Optional[str]:
     return read_seq(path)
 
 
-def load_dexp(dexp_path: str, ass_path: str, seq_path: str = "") -> Dataset:
+def load_dexp(dexp_path: str, ass_path: str, seq_path: str = "", n_term_exclude: int = 1) -> Dataset:
     from read import read_assignments, read_dexp
     dexp, times = read_dexp(dexp_path)
     ass = read_assignments(ass_path)
@@ -129,11 +130,11 @@ def load_dexp(dexp_path: str, ass_path: str, seq_path: str = "") -> Dataset:
         dexp=dexp, times=times, assignments=ass, sequence=read_sequence(seq_path),
         source="dexp", source_label=os.path.basename(dexp_path),
         time_unit="hr", uptake_unit=unit, notes=notes,
-    ))
+    ), n_term_exclude)
 
 
 def load_dynamx(csv_path: str, state: str, norm_method: str, d2o_perc: Optional[float],
-                input_time_unit: str, seq_path: str = "") -> Dataset:
+                input_time_unit: str, seq_path: str = "", n_term_exclude: int = 1) -> Dataset:
     from read import get_dynamix_states, read_dynamix, read_dynamix_state
     fmt = detect_csv_format(csv_path)
     states = get_dynamix_states(csv_path)
@@ -148,7 +149,7 @@ def load_dynamx(csv_path: str, state: str, norm_method: str, d2o_perc: Optional[
         source="dynamx", source_label=os.path.basename(csv_path),
         time_unit="hr", uptake_unit="Da" if norm_method == "3" else "fraction",
         state=state, csv_format=fmt, n_states=len(states), notes=notes,
-    ))
+    ), n_term_exclude)
 
 
 # ── summary ─────────────────────────────────────────────────────────────────

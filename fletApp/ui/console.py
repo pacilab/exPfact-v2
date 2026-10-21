@@ -20,10 +20,10 @@ from typing import List, Tuple
 
 import flet as ft
 
-from ui.theme import ACCENT, C, ERR, MONO, OK
+from ui.theme import ACCENT, C, ERR, MONO, OK, WARN
 
 MAX_LINES = 4000
-COLORS = {"cmd": ACCENT, "err": ERR, "ok": OK, "info": None, "out": None}
+COLORS = {"cmd": ACCENT, "err": ERR, "ok": OK, "warn": WARN, "info": None, "out": None}
 
 
 class Console:

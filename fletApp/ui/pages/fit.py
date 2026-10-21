@@ -8,7 +8,7 @@ LICENSE file at the project root for the full license text.
 Description:
     Left: the exPfact.py form (inputs, run settings, back-exchange
     correction, initialization, optimizer); the argument list it builds is
-    identical to the PyQt ExpfactTab. Right: as soon as data are loaded,
+    what a command-line user would pass to exPfact.py. Right: as soon as data are loaded,
     an overview of them (peptides, time points, coverage, redundancy, gaps,
     missing values), uptake / coverage / heatmap plots and a peptide
     explorer, all reacting to the form (state, normalization, exclusions).
@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import asyncio
 import os
+import sys
 import time
 from pathlib import Path
 from typing import List, Optional
@@ -32,6 +33,9 @@ from ui.theme import ACCENT, ERR, OK, WARN, C
 from ui.widgets import (Check, Choice, FileField, ImageView, NumberField, Select, StatTile, TextInput,
                         Toggle, _safe_update, action_bar, callout, hint, label, run_button, section,
                         set_visible)
+
+# DIVE's ensemble analyses refuse fewer replicates (DIVE/backend/core/replicates.py)
+DIVE_MIN_REPLICATES = 10
 
 NORM_OPTIONS = [("3", "No normalization (raw Da)"),
                 ("1", "Theoretical MaxUptake × D2O%"),
@@ -57,6 +61,8 @@ class FitPage:
         self._suppress_nan_prompt = False
         self._ds_key = None
         self._scale_key = None
+        self._scale_guessed = False   # True while the uptake scale is only the preset from the values
+        self._exclusions_for = None   # data file whose exclusions a settings file just restored
         self._default_optimizer = app.settings.default_optimizer
         self._norm_before_bx: Optional[str] = None
         self.prefix_listeners = []
@@ -99,7 +105,7 @@ class FitPage:
         self.dexp_scale = Select("Uptake scale of the .dexp  (--dexp-scale)",
                                  [("Da", "Absolute uptake (Da)"),
                                   ("fraction", "Fraction 0–1 (rescaled to Da by amide count)")], "Da",
-                                 expand=True, tooltip="ExPfact 2 fits absolute uptake in Da. A 0–1 fractional "
+                                 on_change=self._scale_chosen, expand=True, tooltip="ExPfact 2 fits absolute uptake in Da. A 0–1 fractional "
                                                       "file is multiplied by each peptide's exchangeable-amide "
                                                       "count before fitting. Preset from the loaded values.")
         self.legacy_panel = ft.Column([self.dexp.control, self.ass.control, self.dexp_scale.control], spacing=12,
@@ -138,7 +144,7 @@ class FitPage:
         self.out = TextInput("Output prefix  (--out)", "expfact_out", on_change=self._prefix_changed, expand=True)
         self.nterm = Choice([("1", "Exclude 1st residue"), ("2", "Exclude 1st + 2nd")], "1",
                             label_text="N-terminal exclusion  (--n-term-exclude)",
-                            on_change=lambda v: self._render_peptide())
+                            on_change=self._nterm_changed)
         self.excl_text = ft.Text("All peptides are included.", size=14, color=C.ON_SURFACE_VARIANT, expand=True)
         excl_row = ft.Row([ft.OutlinedButton("Select peptides…", icon=ft.Icons.FILTER_ALT_OUTLINED,
                                              on_click=self._open_exclusion),
@@ -265,6 +271,13 @@ class FitPage:
     def _prefix_changed(self, v):
         for cb in self.prefix_listeners:
             cb(v)
+
+    def _nterm_changed(self, v=None):
+        self._render_peptide()
+        self._reload()   # the fit-readiness checks depend on the exclusion
+
+    def _scale_chosen(self, v=None):
+        self._scale_guessed = False
 
     def _bx_toggled(self, e=None):
         on = bool(self.bx_on.value)
@@ -619,11 +632,12 @@ class FitPage:
                 if not self.d2o.valid:
                     return None
                 d2o = float(self.d2o.value)
-            return ("dynamx", csv, state, self.norm.value, d2o, self.time_unit.value, self.seq.value)
+            return ("dynamx", csv, state, self.norm.value, d2o, self.time_unit.value, self.seq.value,
+                    int(self.nterm.value))
         dexp, ass = self.dexp.value, self.ass.value
         if not (dexp and ass and os.path.isfile(dexp) and os.path.isfile(ass)):
             return None
-        return ("dexp", dexp, ass, self.seq.value)
+        return ("dexp", dexp, ass, self.seq.value, int(self.nterm.value))
 
     async def _load(self, gen: int):
         await asyncio.sleep(0.15)  # debounce bursts of changes
@@ -674,7 +688,14 @@ class FitPage:
             _safe_update(self.control)
             return
         key = self._dataset_key(ds)
-        if self._ds_key is not None and key != self._ds_key and self.excluded:
+        src = self.csv.value if ds.source == "dynamx" else self.dexp.value
+        pending, self._exclusions_for = self._exclusions_for, None
+        if pending:
+            # exclusions restored from a settings file belong to that run's data file only
+            stale = not (src and os.path.abspath(src) == os.path.abspath(pending))
+        else:
+            stale = self._ds_key is not None and key != self._ds_key
+        if stale and self.excluded:
             # exclusions are peptide numbers of one dataset; never carry them to another
             self.excluded = []
             self._exclusion_changed()
@@ -686,6 +707,7 @@ class FitPage:
                 # preset the scale from the values each time a different file is loaded
                 self._scale_key = scale_key
                 self.dexp_scale.value = ds.uptake_unit
+                self._scale_guessed = ds.uptake_unit == "fraction"
                 _safe_update(self.dexp_scale.control)
         self.summary = dsm.summarize(ds, self.excluded)
         self.empty.visible = False
@@ -921,6 +943,7 @@ class FitPage:
             self._suppress_nan_prompt = False
             self.dexp_scale.value = cfg.get("dexp_scale") or "Da"
             self._scale_key = (self.dexp.value,)
+            self._scale_guessed = False
         if cfg.get("assignments"):
             self.ass.value = cfg["assignments"]
         if cfg.get("sequence_file"):
@@ -940,6 +963,8 @@ class FitPage:
         ex = cfg.get("exclude")
         self.excluded = [int(x) for x in ex.split(",")] if ex else []
         self._exclusion_changed()
+        # these exclusions belong to the run's own data file: keep them when it loads
+        self._exclusions_for = cfg.get("dynamix_file") or cfg.get("dexp_file")
 
         self.pfact_on.value = False
         self.rand_on.value = False
@@ -1059,6 +1084,10 @@ class FitPage:
             args += ["--anneal-config", self.anneal_path]
 
         if self.bx_on.value:
+            if not use_dynamix and self.dexp_scale.value == "fraction":
+                raise ValueError("Back-exchange correction fits raw uptake in Da, so it cannot use a "
+                                 "fractional .dexp. Set the uptake scale to 'Absolute uptake (Da)' or turn "
+                                 "back-exchange correction off.")
             joint_drop_last = False
             if self.bx_mode.value == "maxd":
                 bx_mode = "maxd"
@@ -1091,11 +1120,17 @@ class FitPage:
 
     async def _preview(self, e=None):
         try:
-            args = self.build_args()
+            run_dir = self._next_run_dir((self.out.value or "").strip())
+            args = self.build_args(run_dir)
         except ValueError as exc:
             await self.app.alert("Cannot build command", str(exc), "warn")
             return
-        cmd = "python exPfact.py " + " ".join(f'"{a}"' if " " in a else a for a in args)
+        from services.runner import script_path
+        q = lambda a: f'"{a}"' if " " in a else a
+        # the run folder is created when Run is pressed
+        make = (f"mkdir {q(run_dir)} 2>NUL & cd /d {q(run_dir)}" if os.name == "nt"
+                else f"mkdir -p {q(run_dir)} && cd {q(run_dir)}")
+        cmd = f"{make}\n{q(sys.executable)} {q(script_path('exPfact.py'))} " + " ".join(q(a) for a in args)
         await self.app._dialog("Command preview", ft.Container(
             ft.Text(cmd, font_family="monospace", size=14, selectable=True), padding=12, border_radius=10,
             bgcolor=C.SURFACE_CONTAINER_HIGHEST), [("Close", None, True)], icon=ft.Icons.CODE, width=760)
@@ -1103,7 +1138,7 @@ class FitPage:
     async def primary_action(self):
         await self._run()
 
-    def _new_run_dir(self, prefix: str) -> str:
+    def _next_run_dir(self, prefix: str) -> str:
         """results/<prefix>, or <prefix>_2, _3… when that folder already holds files."""
         root = os.path.abspath(self.app.settings.results_dir)
         base = os.path.join(root, prefix)
@@ -1111,6 +1146,10 @@ class FitPage:
         while os.path.isdir(cand) and os.listdir(cand):
             n += 1
             cand = f"{base}_{n}"
+        return cand
+
+    def _new_run_dir(self, prefix: str) -> str:
+        cand = self._next_run_dir(prefix)
         os.makedirs(cand, exist_ok=True)
         return cand
 
@@ -1131,6 +1170,15 @@ class FitPage:
         if self.app.runner.busy:
             self.app.toast("Another process is already running.", "warn")
             return
+        if self.mode.value != "dynamx" and self.dexp_scale.value == "fraction" and self._scale_guessed:
+            if not await self.app.confirm(
+                    "Fit as fractional uptake?",
+                    "Every uptake value in this .dexp is at most 1, so the uptake scale was set to "
+                    "'Fraction': each peptide's values will be multiplied by its amide count before "
+                    "fitting. If these values are really daltons, choose Cancel and set the scale to "
+                    "'Absolute uptake (Da)'.", yes="Fit as fraction"):
+                return
+            self._scale_guessed = False
         out = self.out.value.strip()
         run_dir = self._new_run_dir(out)
         args = self.build_args(run_dir)
@@ -1138,23 +1186,32 @@ class FitPage:
             cb(run_dir, out)
         self.app.console.write(f"Run folder: {run_dir}", "info")
         anneal = bool(self.anneal_on.value and self.anneal_path)
-        n_rep = int(self.rep.value)
         self.app.run_script("exPfact.py", args, cwd=run_dir,
                             progress=self._progress_watcher(time.time(), run_dir),
-                            on_finish=lambda r: self._fit_finished(r, run_dir, out, anneal, n_rep))
+                            on_finish=lambda r: self._fit_finished(r, run_dir, out, anneal))
 
-    async def _fit_finished(self, result, run_dir: str, prefix: str, anneal: bool, n_rep: int):
+    async def _fit_finished(self, result, run_dir: str, prefix: str, anneal: bool):
         """A plain fit builds its ensemble files at once, so DIVE can open the folder.
         (Annealing builds them per stage itself.)"""
         if not result.ok or anneal:
             return
         self.app.console.write("Building the replicate ensemble (descriptive_statistics.py, all replicates)…",
                                "info")
+        kept = _kept_replicates(run_dir, prefix)
+
+        def done(r):
+            if not r.ok:
+                self.app.console.write("Could not build the ensemble; run Utilities → Statistics on the run "
+                                       "folder.", "err")
+            elif kept is not None and kept < DIVE_MIN_REPLICATES:
+                self.app.console.write(
+                    f"Statistics written to {run_dir}, but only {kept} replicate(s) were kept; DIVE's "
+                    f"ensemble analyses need at least {DIVE_MIN_REPLICATES}.", "warn")
+            else:
+                self.app.console.write(f"Ensemble ready: open {run_dir} in DIVE.", "ok")
+
         self.app.run_script("descriptive_statistics.py", ["--res", prefix, "--top", "100"], cwd=run_dir,
-                            on_finish=lambda r: self.app.console.write(
-                                f"Ensemble ready: open {run_dir} in DIVE." if r.ok
-                                else "Could not build the ensemble; run Utilities → Statistics on the run "
-                                     "folder.", "ok" if r.ok else "err"))
+                            on_finish=done)
 
     def _progress_watcher(self, start: float, run_dir: str):
         """What to count while this fit runs: annealing stages, or the replicates of a plain fit."""
@@ -1166,3 +1223,13 @@ class FitPage:
         if self.anneal_on.value and self.anneal_path:
             return AnnealWatcher.from_config(self.anneal_path, start, out, cores, base_dir=run_dir)
         return FitWatcher(run_dir, out, int(self.rep.value), start, cores)
+
+
+def _kept_replicates(run_dir: str, prefix: str) -> Optional[int]:
+    """Replicates the fit kept (converged), from <prefix>_run.json; None if unknown."""
+    import json
+    try:
+        with open(os.path.join(run_dir, f"{prefix}_run.json")) as fh:
+            return int(json.load(fh)["replicates"]["kept"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
