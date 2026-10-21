@@ -73,7 +73,7 @@ DIVE **never re-implements ExPfact science**. `backend/core/bridge.py` puts
 `python/` on the import path and every number comes from the same code that
 produced the fit: `read.py` for parsing, `kint.py` and `kback.py` for rates, the
 compiled `calc_dpred` kernel for the forward model, `isenv_functions.py` for
-envelopes. Nothing in `python/` or `guiApp/` was modified.
+envelopes. Nothing in `python/` was modified.
 
 The test suite checks this rather than assuming it: re-evaluating the forward
 model reproduces each run's own `.Dpred` to better than 1e-4, which validates the
