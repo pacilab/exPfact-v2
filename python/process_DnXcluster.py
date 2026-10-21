@@ -113,7 +113,7 @@ def main():
         peptides = set(alldata['Sequence'])
         final_time = times[-1]
         for pep in peptides:
-            sub = alldata[(alldata["Sequence"] == pep) & (alldata["Exposure"] == final_time)]
+            sub = alldata[(alldata["Sequence"] == pep) & (alldata["Time"] == final_time)]   # rounded, like times
             if not sub.empty and sub["MHP"].notna().all() and sub["MaxUptake"].notna().all():
                 fd = sub["Dt"].dropna().mean()
                 mhp = sub["MHP"].dropna().mean()
