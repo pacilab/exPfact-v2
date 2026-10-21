@@ -69,9 +69,11 @@ All residue and peptide numbering is **1-based**.
 **Units matter:**
 
 - **Times in `.dexp` must be in hours.** Intrinsic rates are computed in hr⁻¹.
-- **Uptake in `.dexp` must be absolute deuterium (Da)**, not fractions. The
-  forward model predicts Da. Fractional data is only rescaled automatically
-  when it comes from a DynamX CSV with `--norm_method 1` or `2` (section 5).
+- **Uptake in `.dexp` is absolute deuterium (Da)** by default. The forward
+  model predicts Da. A legacy 0–1 fractional `.dexp` must be declared with
+  `--dexp-scale fraction`; it is then rescaled to Da by each peptide's
+  exchangeable-amide count, as DynamX `--norm_method 1` or `2` input is
+  (section 5). The GUI presets this from the values it loads.
 - **Missing values** in `.dexp` can be written as `nan`; they are skipped in
   the cost function.
 - The `.dexp` columns must be in the same order as the `.ass` rows.
@@ -226,12 +228,17 @@ Once per run:
 
 | File | Content |
 |---|---|
-| `<out>_all_scores.csv` | Final cost per replicate, with and without the harmonic term |
-| `<out>_settings.txt` | Every setting used; can be passed back to rerun (section 11) |
+| `<out>_all_scores.csv` | Per replicate: final cost with and without the harmonic term, seed, optimizer status, evaluations and message. Only `converged` replicates write files and enter the statistics and DIVE; `not_converged` and `failed` ones are listed here but dropped |
+| `<out>_settings.txt` | Every setting used, including the kint reference and base seed; can be passed back to rerun (section 11) |
+| `<out>_run.json` | Machine-readable record: command, input paths and SHA-256, model settings, seeds, versions, status |
+
+A replicate whose optimizer returns a non-finite cost writes no files and is
+marked `failed`; if every replicate fails, the run stops with an error. Data
+with no measured value at all is refused before fitting.
 | `<out>_interpolated.dexp` / `<out>_kinfit.dexp` | Data after gap filling |
 | `<out>_filteredPeptide_*.dexp/.ass` | Data after `--exclude` (peptides renumbered) |
 
-Logs go to `logs/YYYYMMDD.log`.
+Logs go to `logs/YYYYMMDD.log` (the Settings logs folder when run from the GUI, via `EXPFACT_LOG_DIR`); every line carries a run id and process id.
 
 ---
 
@@ -239,9 +246,13 @@ Logs go to `logs/YYYYMMDD.log`.
 
 ### Top-X% statistics — `descriptive_statistics.py`
 
-Run **inside the folder with the results**. The script ranks every `.diff`
-file whose name contains the prefix, keeps the best `--top` percent, and
-summarises their `.pfact` files.
+Run **inside the folder with the results**. The script takes the replicates
+of one run, exactly `<prefix>.diff` or `<prefix><N>.diff` (other runs whose
+names merely contain the prefix are ignored, and an empty prefix is refused),
+ranks them by the optimizer's cost in `<prefix>_all_scores.csv` (by the mean
+of each `.diff` for older runs), keeps the best `--top` percent, and
+summarises their `.pfact` files. The GUI runs a fit in its own folder,
+`results/<prefix>/`, and runs this step there itself with `--top 100`.
 
 ```bash
 cd results/
@@ -282,12 +293,14 @@ those equally good answers.
 - Too large — real structure is flattened, and the data fit gets worse.
 
 **Cross-validation** helps choose it. It runs leave-one-time-point-out fits
-for 15 λ values from 1e-15 to 1e-1 and writes `CVtest2.res` (λ, train
-error, test error). Choose the λ where the test error is lowest or levels off.
+for 15 λ values from 1e-15 to 1e-1 and writes `<out>_CVtest.res` (λ, train
+error, test error; default `CV_CVtest.res`). Choose the λ where the test error
+is lowest or levels off. Pass the same `--kint-reference` and
+`--n-term-exclude` as the fit, so the cross-validated model is the fitted one.
 
 ```bash
 python cross_validation.py --dexp protein.dexp --ass protein.ass \
-    --seq protein.seq --temp 298.15 --pH 7.0
+    --seq protein.seq --temp 298.15 --pH 7.0 --kint-reference 3Ala --out protein
 ```
 
 DynamX input works here too (`--dynamix`, `--state`, `--norm_method`, …).
@@ -345,18 +358,15 @@ python regularizationAnnealing.py --config anneal.json
 ## 11. Re-running from a settings file
 
 Every run writes `<out>_settings.txt`. Passing it back repeats the run with
-identical settings:
+identical settings, for `.dexp` and DynamX input alike. The kint reference
+and the base seed are recorded, so the replicate seeds, and with them the
+fitted profiles, are reproduced:
 
 ```bash
 python exPfact.py run__settings.txt
 ```
 
-Limitations:
-
-- Works for `.dexp`/`.ass` runs only; for DynamX runs, repeat the original
-  command.
-- The kint reference isn't stored in the settings file, so a rerun uses the
-  default `3Ala`.
+Use `--seed N` on a normal run to choose the base seed yourself.
 
 ---
 
@@ -390,12 +400,14 @@ Predicts uptake at chosen times from a `.pfact`. Useful for synthetic tests
 
 ```bash
 python pfact2dpred.py --ass protein.ass --pfact average.pfact \
-    --times times.txt --seq protein.seq --temp 298.15 --pH 7.0 \
-    --absolute --out pred
+    --times times.txt --seq protein.seq --temp 298.15 --pH 7.0 --out pred
 ```
 
-Without `--absolute`, output is fractional (0–1). With `--tau file.tau` the
-back-exchange model is used and output is in Da.
+Output is absolute uptake in Da, the model's native scale; `--fraction`
+writes 0–1 values instead (`--absolute` is accepted for older command lines
+and changes nothing). With `--tau file.tau` the back-exchange model is used
+and output is in Da. Noise (`--eps`, in the output unit) is clipped to
+`[0, N_amides]` for Da and `[0, 1]` for fractions.
 
 ---
 
@@ -403,7 +415,7 @@ back-exchange model is used and output is in Da.
 
 | Symptom | Likely cause |
 |---|---|
-| Uptake predictions are ~N times larger/smaller than data | `.dexp` contains fractions; ExPfact needs Da |
+| Uptake predictions are ~N times larger/smaller than data | `.dexp` contains fractions but `--dexp-scale` is `Da` (or the reverse) |
 | lnP values all look shifted | Times not in hours, or wrong `--pH` / `--temp` |
 | Curves in `plot_kinetic_curves` don't match the fit | `--kint_reference` differs from the fit (PDLA vs 3Ala) |
 | `--bx-correct requires raw-Da input` | Use `--norm_method 3` with DynamX |

@@ -16,7 +16,7 @@
 
 The suite applies statistical modeling and optimization techniques to infer one or multiple plausible P-factor profiles (typically as ln(P)) consistent with experimental deuterium uptake kinetics measured at the peptide level. This allows for detailed insights into protein structure, dynamics, and interactions.
 
-This upgraded version includes a PyQt6-based Graphical User Interface (GUI) to streamline the workflow across its various analytical modules.
+This upgraded version includes a desktop Graphical User Interface built with [Flet](https://flet.dev) (`fletApp/`) that runs every module, and DIVE (`DIVE/`), an analysis engine for replicate ensembles that the GUI opens in-process. ExPfact 2 fits absolute deuterium uptake in daltons (see `USAGE.md` for the input contract: times in hours, uptake in Da).
 
 ---
 
@@ -43,9 +43,9 @@ This modernized ExPfact suite offers:
     *   **Improved Modularity:** Better separation of concerns across different Python scripts.
     *   **Enhanced Error Handling:** More robust error checking and informative logging.
     *   **Modern Libraries:** Compatibility with current versions of core scientific Python libraries (NumPy, SciPy, Pandas, MDAnalysis, pyOpenMS, BioPython).
-*   **PyQt6 Graphical User Interface (GUI):**
-    *   A user-friendly interface to access and run all modules of the ExPfact suite.
-    *   Streamlined workflow for typical HDX-MS analysis tasks.
+*   **Flet desktop GUI (`fletApp/`):**
+    *   Runs every module of the suite, with a live overview of the loaded data.
+    *   Each fit runs in its own results folder and builds its replicate ensemble, which DIVE opens directly.
 *   **Simplified Installation:** Primarily through `conda` using a provided `environment.yml` file.
 *   **Core Functionality Preserved:** Includes modules for:
     *   P-factor fitting (`exPfact.py`)
@@ -85,22 +85,17 @@ Follow these steps to set up the ExPfact suite:
     ```
 
 2.  **Create and Activate the Conda Environment:**
-    We provide an `env.yml` file to create an environment with all necessary dependencies.
+    We provide an `environment.yml` file to create an environment with all necessary dependencies.
     ```bash
-    conda env create -f env.yml
-    conda activate exPfact-v2 # The environment name is defined in env.yml
+    conda env create -f environment.yml
+    conda activate exPfact-v2 # The environment name is defined in environment.yml
     ```
-    *Alternatively, to create the environment manually (ensure all dependencies from `env.yml` are included):*
-    ```bash
-    # conda create -n exPfact-v2 python=3.13 numpy scipy pandas matplotlib mdanalysis pyopenms biopython pyqt6 cython
-    # conda activate exPfact-v2
-    # conda install -c conda-forge r-base # If not already in env.yml
-    ```
+    *`install_expfact.sh` does steps 2-3 and creates an `expfact-v2` launcher command.*
 
 3.  **Compile Cython Modules:**
     The core `calc_dpred` module is written in Cython for performance. Navigate to the directory containing the Cython source files which is `python/` and compile:
     ```bash
-    cd <path_to_cython_source_directory> # e.g., cd scripts/
+    cd python
     python setup_calc_dpred.py build_ext --inplace
     cd .. # Return to project root
     ```
@@ -108,7 +103,7 @@ Follow these steps to set up the ExPfact suite:
 
 4.  **Install R and `mclust` Package (for Clustering):**
     The clustering functionality relies on R and the `mclust` package.
-    *   If `r-base` was not included in your `env.yml`, install it via conda:
+    *   If `r-base` was not included in your `environment.yml`, install it via conda:
         ```bash
         conda install -c conda-forge r-base
         ```
@@ -129,15 +124,18 @@ Follow these steps to set up the ExPfact suite:
     ```
 
 2.  **Launch the Graphical User Interface (GUI):**
-    Navigate to the directory containing `expfact_gui.py` (or adjust path) and run:
     ```bash
-    python expfact_gui.py
+    python fletApp/main.py      # or: expfact-v2, after install_expfact.sh
     ```
-    The GUI provides access to all modules and their parameters. It's recommended to start here.
+    The GUI provides access to all modules and their parameters. It's recommended to start here:
+    load your data on the **Fit** page, run a fit with several replicates, then open the run folder
+    (`results/<prefix>/`) on the **DIVE** page. Every script can also be run from the command line;
+    see `USAGE.md`.
 
 
 3.  **Tutorial / Test Data:**
-    Explore the `testing/` directory for sample datasets and walkthroughs to familiarize yourself with the workflow and expected file formats.
+    The test suites (`python/*_tests.py`, `testing/test_*.py`, `DIVE/backend/tests`, `fletApp/tests`) run with
+    `python -m pytest`; `.github/workflows/ci.yml` runs them all.
 
 ---
 

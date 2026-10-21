@@ -38,8 +38,6 @@ python main.py --web               # same app in the browser
 The window opens at 1480 × 920 (minimum 1100 × 680). The working directory becomes the **results directory** from
 Settings, so every script the app starts writes its files there.
 
-The app is separate from the classic PyQt GUI (`guiApp/`), but both read and write the same `config/settings.json`.
-
 ---
 
 ## 2. The window
@@ -118,9 +116,10 @@ Every field shows the matching `exPfact.py` option in its label, e.g. "Replicate
     *Fully deuterated reference*. (The internal codes 3 / 1 / 2 are unchanged.)
   - **D₂O (--d2o_perc)** — shown only for the theoretical MaxUptake option.
   - **Time unit in CSV** — min, sec or hr.
-  - A warning appears for raw Da without back-exchange correction: `exPfact.py` refuses to fit daltons against the
-    fractional model unless back-exchange correction is on.
-- Legacy mode: **Dexp file (--dexp)** and **Assignments file (--ass)**.
+  - Raw Da (normalization 3) is the scale ExPfact 2 fits natively; back-exchange correction is optional and,
+    when on, forces normalization 3 (switching it off restores the previous choice).
+- Legacy mode: **Dexp file (--dexp)**, **Assignments file (--ass)** and the **Uptake scale of the .dexp
+  (--dexp-scale)**, preset from the values (all ≤ 1 → fraction, rescaled to Da by each peptide's amide count).
 - **Sequence file (--seq)**.
 - **Fit weights file** switch and **Weights file (--weights)** (a .dexp-shaped file of per-peptide/time weights).
 - **Load settings…** (top right of the card) fills the whole form from a previous run's `*_settings.txt`.
@@ -191,8 +190,10 @@ Appears as soon as the data are readable; before that, a drop zone offers **Choo
 ### 3.7 Running
 
 - **Preview command** shows the full `exPfact.py` command.
-- **Run ExPfact fitting** checks required fields (an "Input error" dialog lists what is missing) and asks before
-  running raw Da without back-exchange correction (that run would stop with an error).
+- **Run ExPfact fitting** checks required fields (an "Input error" dialog lists what is missing) and is disabled
+  while the loaded data cannot be fitted (the reason is shown in the overview). Each run writes into its own
+  folder, `results/<prefix>` (or `<prefix>_2`, …), and a plain fit then builds its replicate ensemble there so
+  DIVE can open the folder.
 - Progress: see the status pill (§2.2). Output files: §2.4.
 
 ---
