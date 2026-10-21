@@ -12,13 +12,14 @@ Description:
 
 from __future__ import annotations
 
+import asyncio
 import os
 
 import flet as ft
 
 from services import palettes
 from services.settings import KINT_REFERENCES, OPTIMIZERS
-from ui.theme import C
+from ui.theme import OK, C
 from ui.widgets import FileField, NumberField, Select, _safe_update, about_card, callout, section
 
 
@@ -32,6 +33,7 @@ class SettingsPage:
 
     def __init__(self, app):
         self.app = app
+        self._save_gen = 0
         self._loading = True
         s = app.settings
         self.results = FileField(app, "Results directory", mode="dir", value=s.get("results_dir"),
@@ -50,7 +52,7 @@ class SettingsPage:
                                    "3Ala: Bai et al. 1993 alanine-tripeptide rates.")
         self.bounds_err = callout("The lower bound must be smaller than the upper bound — not saved.", "error",
                                   visible=False)
-        self.saved = ft.Text("", size=14, color="#2F9E44")
+        self.saved = ft.Text("", size=14, color=OK)
         self.file_t = ft.Text(s.config_file, size=14, color=C.ON_SURFACE_VARIANT, selectable=True)
         body = ft.Column([
             section("Output paths", ft.Icons.FOLDER_OUTLINED, [
@@ -126,8 +128,18 @@ class SettingsPage:
         _safe_update(self.accent_row)
 
     def _save(self):
+        """Debounced: number fields report every keystroke, so save only once typing pauses."""
         if self._loading:
             return
+        self._save_gen += 1
+        self.app.page.run_task(self._save_later, self._save_gen)
+
+    async def _save_later(self, gen: int):
+        await asyncio.sleep(0.8)
+        if gen == self._save_gen:
+            self._save_now()
+
+    def _save_now(self):
         try:
             lower, upper = float(self.lower.value), float(self.upper.value)
         except ValueError:
