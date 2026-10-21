@@ -8,15 +8,22 @@ __pycache__/
 *.pfact
 logs/
 results*/
-testing/
+# testing/ holds local notebooks and data; only the test modules are tracked
+testing/*
+!testing/test_*.py
 datasets/
 .dockerignore
 *.md
 !README.md
+!USAGE.md
+!fletApp/**/*.md
+!DIVE/**/*.md
 *.o
 writing/
 config/
 .*
+!.gitignore
+!.github/
 # WebApp
 webApp/backend/expfact.db
 webApp/backend/uploads/
@@ -24,3 +31,6 @@ webApp
 newFeatures/
 bx_correction
 reading/
+# pip / setuptools build output
+build/
+*.egg-info/
