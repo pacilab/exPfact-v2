@@ -1004,10 +1004,9 @@ def main() -> None:
                     compute_n_ex_per_peptide(lnP, kint, assignments, args.n_term_exclude)
                 )
                 if args.raw:
-                    logger.warning(
-                        f"  [{label}] No empirical DynamX MaxD available — using "
-                        f"theoretical N_ex for --raw de-normalization (ignores "
-                        f"back-exchange loss, may overestimate Da)."
+                    logger.info(
+                        f"  [{label}] No empirical DynamX MaxD available; using "
+                        f"theoretical N_ex as the reference level."
                     )
         valid_labels.append(label)
 
@@ -1016,35 +1015,45 @@ def main() -> None:
         sys.exit(1)
 
     # ── scale curves to the requested output units ───────────────────────────
-    # BX curves come out of compute_curves_bx() in absolute Da.
-    # Non-BX curves come out of compute_curves() as fractional 0–1.
-    # --raw flag is the sole switch; without it both types use 0–1.
+    # Both forward models return absolute Da, so --raw is a no-op for the curves
+    # themselves. For a 0-1 display each curve is divided by the level it
+    # actually saturates at, which differs between the two: a BX-corrected curve
+    # comes to rest at the measured MaxD, while an uncorrected one runs to the
+    # peptide's full amide count. Dividing both by MaxD would put the
+    # uncorrected curve above 1.
     is_raw = args.raw
 
+    display_ref: Optional[np.ndarray] = None   # level the curves were divided by
     valid_entries = [e for e in entries if e[3] in valid_labels]
-    for i, (_, tau_i, _, _) in enumerate(valid_entries):
+    for i, (lnP_i, tau_i, _, _) in enumerate(valid_entries):
+        if is_raw:
+            continue
         if tau_i is not None:
-            # BX curve is in Da; normalise to 0–1 unless --raw
-            if not is_raw and all_maxd[i] is not None:
-                all_curves[i] = all_curves[i] / all_maxd[i][:, np.newaxis]
+            ref = all_maxd[i]
         else:
-            # Non-BX curve is fractional 0–1; scale to Da if --raw
-            if is_raw and all_maxd[i] is not None:
-                all_curves[i] = all_curves[i] * all_maxd[i][:, np.newaxis]
+            ref = compute_n_ex_per_peptide(lnP_i, kint, assignments, args.n_term_exclude)
+        if ref is not None:
+            with np.errstate(divide="ignore", invalid="ignore"):
+                ref_col = np.asarray(ref, dtype=float)[:, np.newaxis]
+                all_curves[i] = np.where(ref_col > 0, all_curves[i] / ref_col, 0.0)
+            if display_ref is None:
+                display_ref = np.asarray(ref, dtype=float)
 
     if any_bx:
         logger.info(
-            "BX-corrected curves: %s.", "absolute Da" if is_raw else "fractional (Da / MaxD)"
+            "BX-corrected curves: %s.", "absolute Da" if is_raw else "fractional (Da / saturation level)"
         )
 
     # ── normalize dexp overlay to match curve scale ───────────────────────────
-    # dexp loaded with norm_method=3 is in absolute Da; divide by MaxD when
-    # fractional output is requested so overlay points land on the same 0–1 axis.
-    if not is_raw and any_bx and dexp_matrix is not None and args.norm_method == "3":
-        ref_maxd = next((m for m in all_maxd if m is not None), None)
-        if ref_maxd is not None:
-            dexp_matrix = dexp_matrix / ref_maxd[:, np.newaxis]
-            logger.info("Dexp overlay normalised by MaxD for fractional display.")
+    # dexp loaded with norm_method=3 is in absolute Da. For a fractional display
+    # it must be divided by the same level the curves were divided by, or the
+    # points and the curve end up on different axes.
+    if not is_raw and dexp_matrix is not None and args.norm_method == "3" \
+            and display_ref is not None:
+        with np.errstate(divide="ignore", invalid="ignore"):
+            ref_col = display_ref[:, np.newaxis]
+            dexp_matrix = np.where(ref_col > 0, dexp_matrix / ref_col, np.nan)
+        logger.info("Dexp overlay scaled by the same reference as the curves.")
 
     # ── MaxD line: only meaningful in raw Da mode ─────────────────────────────
     if not is_raw:
