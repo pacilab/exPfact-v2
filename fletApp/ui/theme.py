@@ -13,6 +13,7 @@ ACCENT = "#E8590C"
 OK = "#2F9E44"
 WARN = "#E67700"
 ERR = "#E03131"
+FILLED = "#E8A400"   # auto-filled values in the gap-filling grid
 
 RADIUS = 14
 GAP = 14
@@ -21,7 +22,9 @@ MONO = "monospace"
 C = ft.Colors
 
 
-def build_theme(dark: bool) -> ft.Theme:
+def build_theme() -> ft.Theme:
+    """The app theme. Light and dark schemes both come from the accent seed:
+    Flet derives the brightness from the slot (page.theme / page.dark_theme)."""
     from services import palettes
     return ft.Theme(
         color_scheme_seed=palettes.accent_seed(),

@@ -154,7 +154,11 @@ class ResultsView:
     async def _load_quality(self, gen, ds_id):
         try:
             q = await api.fit_quality(ds_id)
-        except api.DiveError:
+        except Exception as exc:
+            if gen == self._gen:
+                msg = str(exc) if isinstance(exc, api.DiveError) else f"{type(exc).__name__}: {exc}"
+                self.ctx.app.toast(f"Fit quality unavailable: {msg}", "error")
+                self.ctx.app.console.write(f"DIVE fit quality failed: {msg}", "err")
             return
         if gen != self._gen:
             return

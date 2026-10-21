@@ -36,6 +36,7 @@ from matplotlib.colors import to_rgba
 from matplotlib.figure import Figure
 from matplotlib.patches import Rectangle
 
+from services.plots import MPL_LOCK
 from ui.dive.tokens import Tokens, print_tokens
 from ui.widgets import is_live
 
@@ -201,7 +202,7 @@ class Chart:
         FigureCanvasAgg(fig)
         prev, self.ctx.token_override = self.ctx.token_override, t   # builders that read ctx.tokens get these too
         try:
-            with matplotlib.rc_context(rc_for(t)):
+            with MPL_LOCK, matplotlib.rc_context(rc_for(t)):
                 fig.set_facecolor("#ffffff")
                 self._builder(fig, t)
         finally:
@@ -256,7 +257,7 @@ class Chart:
             return
         self._draw_pending = self._stale = False
         t = self.ctx.tokens
-        with matplotlib.rc_context(rc_for(t)):
+        with MPL_LOCK, matplotlib.rc_context(rc_for(t)):
             self.fig.clear()
             self.fig.set_facecolor(t.surface_raised)
             self.hover_fn = builder(self.fig, t)

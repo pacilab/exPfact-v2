@@ -15,7 +15,9 @@ Description:
 from __future__ import annotations
 
 import asyncio
+import logging
 import os
+import traceback
 from typing import List, Optional, Sequence
 
 import flet as ft
@@ -27,6 +29,8 @@ from services.settings import Settings
 from ui.console import Console
 from ui.theme import ACCENT, C, ERR, OK, WARN, build_theme, tint
 from ui.widgets import _safe_update
+
+log = logging.getLogger("expfact.gui")
 
 APP_TITLE = "ExPfact 2"
 
@@ -46,9 +50,9 @@ class App:
         self.page = page
         self.settings = Settings()
         self.run_buttons: List[ft.Control] = []
+        self._blocked: dict = {}       # id(run button) -> why it is disabled
         self.pages = []
         self.current = 0
-        self._last_result: Optional[JobResult] = None
         self.progress = None           # object with .snapshot() -> Progress, while a fit runs
         os.makedirs(self.settings.results_dir, exist_ok=True)
         os.chdir(self.settings.results_dir)
@@ -56,8 +60,8 @@ class App:
         self.dark = self.settings.ui_get("theme", "light") == "dark"
         palettes.load_from(self.settings)
         page.title = APP_TITLE
-        page.theme = build_theme(False)
-        page.dark_theme = build_theme(True)
+        page.theme = build_theme()
+        page.dark_theme = build_theme()
         page.theme_mode = ft.ThemeMode.DARK if self.dark else ft.ThemeMode.LIGHT
         page.padding = 0
         page.spacing = 0
@@ -66,10 +70,19 @@ class App:
         page.window.min_width = 1100
         page.window.min_height = 680
         page.on_keyboard_event = self._on_key
+        # Closing the window must not leave a fit running headless.
+        page.window.prevent_close = True
+        page.window.on_event = self._on_window_event
+        page.on_error = self._on_client_error
+        try:
+            asyncio.get_running_loop().set_exception_handler(self._on_task_error)
+        except RuntimeError:
+            pass
 
         self.file_picker = ft.FilePicker()
         self.console = Console(self)
-        self.runner = ScriptRunner(on_line=self.console.write, on_state=self._on_runner_state)
+        self.runner = ScriptRunner(on_line=self.console.write, on_state=self._on_runner_state,
+                                   log_dir=self.settings.logs_dir)
 
     # ── layout ──────────────────────────────────────────────────────────────
     def mount(self, pages: Sequence) -> None:
@@ -120,6 +133,17 @@ class App:
                              spacing=0, expand=True))
         self._show(0)
         self.console.write(f"{APP_TITLE} ready. Working directory: {self.settings.results_dir}", "info")
+        if getattr(self.page, "web", False):
+            self.console.write("Development web mode: no authentication, Browse buttons cannot return server "
+                               "paths (type them), and all browser sessions share this working directory.", "err")
+        if self.settings.load_error:
+            self.console.write(self.settings.load_error, "err")
+            self.page.run_task(self.alert, "Settings file could not be read",
+                               self.settings.load_error + "\n\nIt will not be overwritten until you change "
+                               "a setting on the Settings page.", "warn")
+        elif self.settings.ignored:
+            self.console.write("Settings with invalid values were ignored (defaults used): "
+                               + ", ".join(self.settings.ignored), "err")
 
     def _rail_leading(self) -> ft.Control:
         self.brand_text = ft.Column([
@@ -191,8 +215,8 @@ class App:
             self.settings.ui_set("palette", palettes.current_key())
         if accent:
             self.settings.ui_set("accent", palettes.accent_key())
-        self.page.theme = build_theme(False)
-        self.page.dark_theme = build_theme(True)
+        self.page.theme = build_theme()
+        self.page.dark_theme = build_theme()
         self.page.update()
         self._theme_hooks()
 
@@ -233,10 +257,20 @@ class App:
             on_click=lambda e: self.console.toggle(True),
         )
 
+    def set_run_blocked(self, button: ft.Control, reason: Optional[str]) -> None:
+        """Keep *button* disabled (with *reason* as tooltip) until called again with None."""
+        if reason:
+            self._blocked[id(button)] = reason
+        else:
+            self._blocked.pop(id(button), None)
+        button.disabled = self.runner.busy or bool(reason)
+        button.tooltip = reason
+        _safe_update(button)
+
     def _on_runner_state(self) -> None:
         busy = self.runner.busy
         for b in self.run_buttons:
-            b.disabled = busy
+            b.disabled = busy or id(b) in self._blocked
         if busy:
             self.status.visible = True
             self.status.bgcolor = tint(ACCENT, 0.12)
@@ -249,8 +283,15 @@ class App:
 
     async def _tick(self):
         while self.runner.busy:
-            script, elapsed = self.runner.job.script, fmt_elapsed(self.runner.elapsed())
-            snap = self.progress.snapshot() if self.progress else None
+            job = self.runner.job
+            if job is None:
+                break
+            script, elapsed = job.script, fmt_elapsed(self.runner.elapsed())
+            try:
+                snap = self.progress.snapshot() if self.progress else None
+            except Exception as exc:   # a broken progress watcher must not freeze the status pill
+                self._report_error("progress", str(exc))
+                self.progress, snap = None, None
             if snap is not None and snap.determinate:
                 self.status_ring.value = snap.fraction or 0
                 text = f"{snap.label} · {snap.done} / {snap.total}" if snap.label else f"{snap.done} / {snap.total}"
@@ -272,12 +313,42 @@ class App:
     def _stop(self, e=None):
         self.runner.stop()
 
+    async def _on_window_event(self, e):
+        if e.type != ft.WindowEventType.CLOSE:
+            return
+        if self.runner.busy:
+            if not await self.confirm("A process is running",
+                                      "Stop the running process and quit? Its partial output stays on disk.",
+                                      yes="Stop and quit"):
+                return
+            await self.runner.stop_and_wait()
+        await self.page.window.destroy()
+
+    def _report_error(self, where: str, detail: str) -> None:
+        """Last-resort error reporting: console line, log entry and a toast, never silence."""
+        log.error(f"[GUI] {where}: {detail}")
+        try:
+            self.console.write(f"Internal error ({where}): {detail}", "err")
+            self.toast(f"Something went wrong: {detail.splitlines()[-1] if detail else where}", "error")
+        except Exception:
+            pass
+
+    def _on_client_error(self, e) -> None:
+        self._report_error("client", str(getattr(e, "data", e)))
+
+    def _on_task_error(self, loop, context) -> None:
+        exc = context.get("exception")
+        if isinstance(exc, (asyncio.CancelledError, KeyboardInterrupt)):
+            return
+        detail = "".join(traceback.format_exception(exc)) if exc else str(context.get("message"))
+        self._report_error("background task", detail)
+
     def register_run_button(self, *buttons) -> None:
         self.run_buttons.extend(buttons)
 
     def run_script(self, script: str, args: List[str], on_finish=None, show_console: bool = True,
-                   progress=None) -> None:
-        """Start a python/ script in the background (results directory as cwd).
+                   progress=None, cwd: str | None = None) -> None:
+        """Start a python/ script in the background (*cwd*, default the results directory).
 
         *progress* is an optional watcher (services.progress) whose snapshot() drives the header pill.
         """
@@ -295,7 +366,6 @@ class App:
                                    "info")
 
         async def finished(result: JobResult):
-            self._last_result = result
             self.progress = None
             try:
                 self.page.window.progress_bar = None
@@ -317,9 +387,10 @@ class App:
                 if asyncio.iscoroutine(res):
                     await res
 
-        self.page.run_task(self.runner.run, script, args, self.settings.results_dir, finished)
+        self.page.run_task(self.runner.run, script, args, cwd or self.settings.results_dir, finished)
 
     def on_settings_changed(self) -> None:
+        self.runner.log_dir = self.settings.logs_dir
         os.makedirs(self.settings.results_dir, exist_ok=True)
         os.chdir(self.settings.results_dir)
         self.console.write(f"Settings updated. Working directory: {self.settings.results_dir}", "info")
@@ -419,7 +490,8 @@ class App:
             return path
 
     async def _dialog(self, title: str, content: ft.Control, actions: list, *, icon=None,
-                      width: float = 460, scrollable: bool = False):
+                      width: float = 460, scrollable: bool = False, modal: bool = False):
+        """*modal*: only the buttons close it (edit dialogs, so an outside click cannot drop edits)."""
         fut: asyncio.Future = asyncio.get_running_loop().create_future()
 
         def finish(value):
@@ -437,7 +509,7 @@ class App:
         dlg = ft.AlertDialog(
             title=ft.Row(([ft.Icon(icon, color=C.PRIMARY)] if icon else []) + [ft.Text(title, size=20)],
                          spacing=10),
-            content=ft.Container(content, width=width), actions=buttons, modal=False,
+            content=ft.Container(content, width=width), actions=buttons, modal=modal,
             scrollable=scrollable, on_dismiss=lambda e: (not fut.done()) and fut.set_result(None),
             shape=ft.RoundedRectangleBorder(radius=18),
         )

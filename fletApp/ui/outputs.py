@@ -14,6 +14,7 @@ Description:
 
 from __future__ import annotations
 
+import asyncio
 import os
 import time
 from typing import Iterable, List
@@ -56,8 +57,13 @@ def files_since(dirs: Iterable[str], since: float, max_depth: int = 2, limit: in
     return out
 
 
+MAX_THUMB_BYTES = 8 * 1024 * 1024   # larger images are listed, not previewed
+
+
 def _read(path: str) -> bytes:
     try:
+        if os.path.getsize(path) > MAX_THUMB_BYTES:
+            return b""
         with open(path, "rb") as f:
             return f.read()
     except OSError:
@@ -95,29 +101,35 @@ class OutputsPanel:
         _safe_update(self.sub)
 
     def finish(self, result, dirs: Iterable[str]) -> None:
-        paths = files_since(list(dirs), self.started) if self.started else []
+        """Scan for new files and read thumbnails in a worker thread, then show them."""
+        self.sub.value = "Collecting outputs…"
+        _safe_update(self.sub)
+        self.app.page.run_task(self._finish, result, list(dirs))
+
+    async def _finish(self, result, dirs: List[str]) -> None:
+        paths = await asyncio.to_thread(files_since, dirs, self.started) if self.started else []
         imgs = [p for p in paths if os.path.splitext(p)[1].lower() in IMAGE_EXT]
         others = [p for p in paths if p not in imgs]
+        thumbs = await asyncio.to_thread(lambda: [(p, _read(p)) for p in imgs[:24]])
         status = "finished" if result.ok else "failed"
         self.sub.value = (f"Run {status}. {len(paths)} file{'s' if len(paths) != 1 else ''} written"
                           + (f", {len(imgs)} figure{'s' if len(imgs) != 1 else ''}" if imgs else "") + ".")
-        self.gallery.controls = [self._thumb(p) for p in imgs[:24]]
+        self.gallery.controls = [self._thumb(p, data) for p, data in thumbs if data]
         rows = (len(self.gallery.controls) + 1) // 2
         self.gallery.height = rows * 285 if rows else 0
         self.gallery.visible = bool(imgs)
         self.files.controls = [self._file_row(p) for p in others[:80]]
         _safe_update(self.control)
 
-    def _thumb(self, path: str) -> ft.Control:
+    def _thumb(self, path: str, data: bytes) -> ft.Control:
         name = os.path.basename(path)
 
         async def enlarge(e):
-            with open(path, "rb") as f:
-                await self.app.show_image(f.read(), name)
+            await self.app.show_image(data, name)
 
         return ft.Container(
             ft.Column([
-                ft.Container(ft.Image(src=_read(path), fit=ft.BoxFit.CONTAIN), expand=True, bgcolor="#FFFFFF",
+                ft.Container(ft.Image(src=data, fit=ft.BoxFit.CONTAIN), expand=True, bgcolor="#FFFFFF",
                              border_radius=8, padding=4),
                 ft.Text(name, size=13, max_lines=1, overflow=ft.TextOverflow.ELLIPSIS, tooltip=path),
             ], spacing=6),

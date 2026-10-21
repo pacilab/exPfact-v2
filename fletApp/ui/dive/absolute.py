@@ -56,14 +56,29 @@ class _Panel:
             return
         try:
             await self.load(gen)
-        except api.DiveError as exc:
-            if gen == self._gen:
-                self.show_error(str(exc))
-        except RuntimeError:
-            pass
+        except Exception as exc:   # every failure ends the spinner and is shown, never swallowed
+            self._end_busy()
+            if gen != self._gen:
+                return
+            msg = str(exc) if isinstance(exc, api.DiveError) else f"{type(exc).__name__}: {exc}"
+            try:
+                self.show_error(msg)
+            except Exception:
+                pass
+            if not isinstance(exc, api.DiveError):
+                self.ctx.app.console.write(f"DIVE panel failed: {msg}", "err")
+
+    def _end_busy(self):
+        for name in ("chart", "diff_chart", "map"):
+            widget = getattr(self, name, None)
+            if widget is not None and hasattr(widget, "busy"):
+                try:
+                    widget.busy(False)
+                except Exception:
+                    pass
 
     def show_error(self, msg):
-        pass
+        self.ctx.app.toast(msg, "error")
 
 
 # ════════════════════════════════════════════════════════════════════════════

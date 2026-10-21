@@ -21,7 +21,7 @@ import flet as ft
 from ui.dive import api
 from ui.dive.tokens import series_color
 from ui.dive.widgets import notice, panel
-from ui.theme import C
+from ui.theme import ERR, C
 from ui.widgets import FileField, NumberField, Select, _safe_update
 
 
@@ -118,7 +118,7 @@ class WorkspaceView:
         _safe_update(self.error, self.found_box)
         try:
             res = await api.scan(path, 3)
-        except api.DiveError as exc:
+        except Exception as exc:
             self._err(self.error, str(exc))
             self._set_busy(False)
             _safe_update(self.error)
@@ -173,7 +173,7 @@ class WorkspaceView:
             if entry["kind"] == "annealing" and entry.get("stages") else None
         summ = entry.get("summary")
         if entry.get("error"):
-            meta = ft.Text(entry["error"], size=13, color="#c93a3a")
+            meta = ft.Text(entry["error"], size=13, color=ERR)
         elif summ:
             meta = ft.Text(f"{summ['n_residues']} residues · {summ['n_peptides']} peptides · {summ['n_solutions']} "
                            f"accepted of {summ['n_replicates']} · "
@@ -287,7 +287,7 @@ class WorkspaceView:
         info += [notice(w, "warning") for w in d.warnings]
         buttons = [ft.FilledButton("Analyse", on_click=lambda e, i=d.id: (
             st.set_active(i), st.set_view("results" if d.kind == "run" else "differential")))]
-        buttons.append(ft.TextButton("Remove", icon=ft.Icons.DELETE_OUTLINE, style=ft.ButtonStyle(color="#c93a3a"),
+        buttons.append(ft.TextButton("Remove", icon=ft.Icons.DELETE_OUTLINE, style=ft.ButtonStyle(color=ERR),
                                      on_click=lambda e, i=d.id: st.remove_dataset(i)))
         return ft.Container(ft.Row([
             ft.Container(width=6, border_radius=3, bgcolor=series_color(t, d.color_index), height=60),

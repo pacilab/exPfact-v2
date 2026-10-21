@@ -241,14 +241,21 @@ class _Section:
             return
         try:
             await fn(gen, *args)
-        except api.DiveError as exc:
-            if gen == self._gen:
-                self.on_error(str(exc))
-        except RuntimeError:
-            pass
+        except Exception as exc:   # every failure stops progress loops and is shown, never swallowed
+            if hasattr(self, "_loading"):
+                self._loading = False
+            if gen != self._gen:
+                return
+            msg = str(exc) if isinstance(exc, api.DiveError) else f"{type(exc).__name__}: {exc}"
+            if not isinstance(exc, api.DiveError):
+                self.ctx.app.console.write(f"DIVE section failed: {msg}", "err")
+            try:
+                self.on_error(msg)
+            except Exception:
+                pass
 
     def on_error(self, msg):
-        pass
+        self.ctx.app.toast(msg, "error")
 
     async def reference(self):
         """The reference profile set for this dataset (via the Reference endpoint), or None."""

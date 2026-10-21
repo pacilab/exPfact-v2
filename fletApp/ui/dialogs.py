@@ -15,6 +15,7 @@ Description:
 
 from __future__ import annotations
 
+import asyncio
 import json
 from pathlib import Path
 from typing import List, Optional, Sequence
@@ -22,7 +23,7 @@ from typing import List, Optional, Sequence
 import flet as ft
 import numpy as np
 
-from ui.theme import C, tint
+from ui.theme import ERR, FILLED, OK, SEED, WARN, C, tint
 from ui.widgets import Check, Choice, FileField, NumberField, _safe_update, callout, hint
 
 # ── peptide exclusion ───────────────────────────────────────────────────────
@@ -90,7 +91,7 @@ async def peptide_exclusion(app, assignments: np.ndarray, sequence: Optional[str
     res = await app._dialog("Peptides used in the fit",
                             ft.Column([header, cols, ft.Divider(height=1), lv, counter], spacing=8, tight=True),
                             [("Cancel", None, False), ("Apply", "ok", True)],
-                            icon=ft.Icons.FILTER_ALT_OUTLINED, width=640)
+                            icon=ft.Icons.FILTER_ALT_OUTLINED, width=640, modal=True)
     if res != "ok":
         return None
     return sorted(idx for idx, cb in checks.items() if not cb.value)
@@ -163,6 +164,7 @@ async def annealing_config(app) -> Optional[str]:
             return
         table.update()
 
+    n_field.on_change = lambda v: on_update()   # the table follows the stage count as it is typed
     build(3)
     content = ft.Column([
         hint("Each stage warm-starts from the previous stage's average with a smaller harmonic "
@@ -175,7 +177,7 @@ async def annealing_config(app) -> Optional[str]:
     while True:
         res = await app._dialog("Regularization annealing", content,
                                 [("Cancel", None, False), ("Save", "ok", True)],
-                                icon=ft.Icons.STACKED_LINE_CHART, width=760)
+                                icon=ft.Icons.STACKED_LINE_CHART, width=760, modal=True)
         if res != "ok":
             return None
         try:
@@ -204,6 +206,7 @@ async def annealing_config(app) -> Optional[str]:
 # ── Dexp viewer / NaN filling ───────────────────────────────────────────────
 
 CELL_W, CELL_H = 74, 26
+ROWS_PER_PAGE = 60   # peptides shown at once: the grid is one control per cell
 
 
 class DexpFill:
@@ -240,6 +243,14 @@ class DexpFill:
         self._kin_status()
 
         self.cells: dict = {}
+        self.page_idx = 0
+        self.n_pages = max(1, -(-self.current.shape[0] // ROWS_PER_PAGE))
+        self.page_label = ft.Text("", size=13, color=C.ON_SURFACE_VARIANT)
+        self.prev_btn = ft.IconButton(ft.Icons.CHEVRON_LEFT, on_click=lambda e: self._turn(-1),
+                                      tooltip="Previous peptides")
+        self.next_btn = ft.IconButton(ft.Icons.CHEVRON_RIGHT, on_click=lambda e: self._turn(1),
+                                      tooltip="Next peptides")
+        self.fill_btn = ft.FilledButton("Fill NaN cells", icon=ft.Icons.AUTO_FIX_HIGH, on_click=self._fill)
         self.grid = ft.Column(spacing=1, scroll=ft.ScrollMode.AUTO)
         self._build_grid()
         self.sel_label = ft.Text("Click a cell to edit it", size=14, color=C.ON_SURFACE_VARIANT, expand=True)
@@ -251,10 +262,10 @@ class DexpFill:
 
     # ── layout ──
     def content(self) -> ft.Control:
-        legend = ft.Row([self._chip("missing (NaN)", "#E03131"), self._chip("auto-filled", "#E8A400"),
-                         self._chip("edited", "#3E63DD")], spacing=10)
+        legend = ft.Row([self._chip("missing (NaN)", ERR), self._chip("auto-filled", FILLED),
+                         self._chip("edited", SEED)], spacing=10)
         toolbar = ft.Row([self.method.control, self.unlock.control, ft.Container(expand=True),
-                          ft.FilledButton("Fill NaN cells", icon=ft.Icons.AUTO_FIX_HIGH, on_click=self._fill),
+                          self.fill_btn,
                           ft.OutlinedButton("Revert", icon=ft.Icons.UNDO, on_click=self._revert)],
                          spacing=10, vertical_alignment=ft.CrossAxisAlignment.CENTER)
         editor = ft.Container(ft.Row([self.sel_label, self.edit, self.edit_btn, self.nan_btn], spacing=8,
@@ -267,7 +278,10 @@ class DexpFill:
             hint("Rows are peptides, columns are time points. NaN cells are missing measurements; "
                  "fill them by PCHIP interpolation or a 1-phase kinetic fit, or edit cells by hand."),
             toolbar, self.kin_panel, ft.Row([legend, ft.Container(expand=True), self.stats]),
-            grid_box, editor,
+            grid_box,
+            ft.Row([self.prev_btn, self.page_label, self.next_btn], visible=self.n_pages > 1,
+                   vertical_alignment=ft.CrossAxisAlignment.CENTER),
+            editor,
         ], spacing=10, tight=True)
 
     @staticmethod
@@ -282,7 +296,9 @@ class DexpFill:
                               width=CELL_W, alignment=ft.Alignment.CENTER) for t in self.times]
         rows = [ft.Row(head, spacing=1)]
         n_pep, n_t = self.current.shape
-        for p in range(n_pep):
+        first = self.page_idx * ROWS_PER_PAGE
+        self.cells = {}
+        for p in range(first, min(first + ROWS_PER_PAGE, n_pep)):
             line = [ft.Container(ft.Text(str(p + 1), size=13, color=C.ON_SURFACE_VARIANT), width=44,
                                  height=CELL_H, alignment=ft.Alignment.CENTER_LEFT)]
             for t in range(n_t):
@@ -295,17 +311,30 @@ class DexpFill:
         self.grid.controls = rows
         for key in self.cells:
             self._paint(*key)
+        self.page_label.value = (f"Peptides {first + 1}–{min(first + ROWS_PER_PAGE, n_pep)} of {n_pep}")
+        self.prev_btn.disabled = self.page_idx == 0
+        self.next_btn.disabled = self.page_idx >= self.n_pages - 1
+
+    def _turn(self, step: int) -> None:
+        self.page_idx = int(np.clip(self.page_idx + step, 0, self.n_pages - 1))
+        self.sel = None   # the selected cell may not be on the new page
+        self.sel_label.value = "Click a cell to edit it"
+        for c in (self.edit, self.edit_btn, self.nan_btn):
+            c.disabled = True
+        self._build_grid()
+        _safe_update(self.grid, self.page_label, self.prev_btn, self.next_btn, self.sel_label, self.edit,
+                     self.edit_btn, self.nan_btn)
 
     def _paint(self, p: int, t: int) -> None:
         cell, txt = self.cells[(p, t)]
         v = self.current[p, t]
         txt.value = "NaN" if np.isnan(v) else f"{v:.4g}"
         if self.manual[p, t]:
-            cell.bgcolor = tint("#3E63DD", 0.30)
+            cell.bgcolor = tint(SEED, 0.30)
         elif self.auto[p, t]:
-            cell.bgcolor = tint("#E8A400", 0.30)
+            cell.bgcolor = tint(FILLED, 0.30)
         elif self.orig_nan[p, t] and np.isnan(v):
-            cell.bgcolor = tint("#E03131", 0.30)
+            cell.bgcolor = tint(ERR, 0.30)
         else:
             cell.bgcolor = C.SURFACE_CONTAINER_LOW
         cell.border = ft.Border.all(2, C.PRIMARY) if self.sel == (p, t) else None
@@ -331,10 +360,10 @@ class DexpFill:
         missing = [n for n, f in (("Sequence file", self.seq), ("Assignments file", self.ass)) if not f.value]
         if missing:
             self.kin_msg.value = f"Missing: {', '.join(missing)}. k will be fitted freely (A ≤ 1.0 still enforced)."
-            self.kin_msg.color = "#E67700"
+            self.kin_msg.color = WARN
         else:
             self.kin_msg.value = "kint constraints active: A ≤ 1.0, k ≤ kint_peptide_avg"
-            self.kin_msg.color = "#2F9E44"
+            self.kin_msg.color = OK
         _safe_update(self.kin_msg)
 
     def _select(self, p: int, t: int) -> None:
@@ -347,7 +376,7 @@ class DexpFill:
         self.edit.value = "NaN" if np.isnan(v) else f"{v:.6g}"
         for c in (self.edit, self.edit_btn, self.nan_btn):
             c.disabled = not editable
-        if prev:
+        if prev and prev in self.cells:
             self._paint(*prev)
             self.cells[prev][0].update()
         self._paint(p, t)
@@ -391,14 +420,24 @@ class DexpFill:
         self.stats.update()
         self.edit.update()
 
-    def _fill(self, e=None) -> None:
+    async def _fill(self, e=None) -> None:
         still = np.isnan(self.current)
         if not still.any():
             self.app.toast("No NaN values remain to fill.", "info")
             return
+        self.fill_btn.disabled = True
+        self.stats.value = "Filling…"
+        _safe_update(self.fill_btn, self.stats)
+        try:
+            await self._fill_work(still)
+        finally:
+            self.fill_btn.disabled = False
+            _safe_update(self.fill_btn)
+
+    async def _fill_work(self, still) -> None:
         if self.method.value == "pchip":
             from read import interpolate_dexp
-            filled, _ = interpolate_dexp(self.current, self.times)
+            filled, _ = await asyncio.to_thread(interpolate_dexp, self.current, self.times)
             method = "pchip"
         else:
             kint_arr = ass_arr = None
@@ -419,7 +458,8 @@ class DexpFill:
                     self.app.toast(f"Could not compute intrinsic rates — k will be fitted freely. {exc}", "warn")
                     kint_arr = ass_arr = None
             from read import fill_dexp_kinetic_1phase
-            filled, _ = fill_dexp_kinetic_1phase(self.current, self.times, kint=kint_arr, assignments=ass_arr)
+            filled, _ = await asyncio.to_thread(fill_dexp_kinetic_1phase, self.current, self.times,
+                                                kint=kint_arr, assignments=ass_arr)
             method = "kinetic"
         new = still & ~np.isnan(filled)
         self.current[new] = filled[new]
@@ -449,7 +489,7 @@ async def dexp_fill(app, **kw) -> Optional[dict]:
     d = DexpFill(app, **kw)
     res = await app._dialog("Dexp viewer · NaN filling", d.content(),
                             [("Cancel", None, False), ("Save & use", "ok", True)],
-                            icon=ft.Icons.GRID_ON, width=1060)
+                            icon=ft.Icons.GRID_ON, width=1060, modal=True)
     if res != "ok":
         return None
     if d.last_method == "none":

@@ -34,14 +34,18 @@ from services import palettes  # noqa: E402
 def _hl(dark: bool) -> str:
     """Highlight colour (selected peptide) of the palette chosen in Settings."""
     return palettes.current().warm["dark" if dark else "light"]
-_LOCK = threading.Lock()
+#: Matplotlib's rcParams are process-global. Every figure, here and in DIVE's
+#: charts (ui/dive/chart.py), is built under this lock and inside an
+#: rc_context, so one figure's style never leaks into another being drawn.
+MPL_LOCK = threading.RLock()
+_LOCK = MPL_LOCK
 
 
 def _serial(fn):
-    """pyplot state is global: render one figure at a time across worker threads."""
+    """Render one figure at a time, restoring the global rcParams afterwards."""
     @functools.wraps(fn)
     def wrapper(*a, **kw):
-        with _LOCK:
+        with MPL_LOCK, matplotlib.rc_context():
             return fn(*a, **kw)
     return wrapper
 
@@ -261,12 +265,17 @@ def _pep_label(ds, i: int) -> str:
 @_serial
 def md_profile(data: dict, dark: bool) -> bytes:
     fig, ax, st = _fig(8.6, 3.8, dark)
-    res = np.asarray(data["residues"]) + 1
-    avg, std = np.asarray(data["p_avg"]), np.asarray(data["p_std"])
+    chains = data.get("chains") or [""] * len(data["residues"])
+    # PDB residue numbers for one chain; row positions when several chains are stacked
+    res = (np.asarray(data["residues"]) if len(set(chains)) <= 1
+           else np.arange(1, len(data["residues"]) + 1))
+    avg = np.asarray(data["p_avg"], dtype=float)
+    std = np.asarray(data["p_std"], dtype=float)
+    avg = np.where(avg < 0, np.nan, avg)   # -1 marks non-exchangeable residues: leave a gap
     ax.fill_between(res, avg - std, avg + std, color=st["bar"], alpha=0.18, lw=0)
     ax.plot(res, avg, "-o", color=st["bar"], ms=3, lw=1.4)
     ax.set_title(f"Protection factors from {data.get('dcd_filename', 'trajectory')}")
-    ax.set_xlabel("Residue")
+    ax.set_xlabel("Residue" if len(set(chains)) <= 1 else "Residue (chains in order)")
     ax.set_ylabel("⟨ln P⟩")
     ax.set_ylim(-1, 21)
     ax.xaxis.set_major_locator(MaxNLocator(integer=True))

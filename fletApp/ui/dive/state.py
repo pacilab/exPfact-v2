@@ -21,6 +21,7 @@ import inspect
 import logging
 import weakref
 from dataclasses import dataclass, field
+from pathlib import Path
 from typing import Any, Callable, Dict, List, Optional
 
 
@@ -125,6 +126,14 @@ class DiveState:
 
     def remove_dataset(self, id: str) -> None:
         self.datasets = [d for d in self.datasets if d.id != id]
+        # free the run's cached results: the backend caches and this view's overviews
+        for key in [k for k in self._overview_cache if k and k[0] == id]:
+            self._overview_cache.pop(key, None)
+        try:
+            from core import cache
+            cache.forget(str(Path(id).expanduser().resolve()))
+        except (ImportError, OSError, ValueError):
+            pass
         self.comparison_ids = [c for c in self.comparison_ids if c != id]
         if self.active_id == id:
             self.active_id = self.datasets[0].id if self.datasets else None

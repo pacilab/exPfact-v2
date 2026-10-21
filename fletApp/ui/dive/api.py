@@ -59,6 +59,10 @@ def _call(fn: Callable, *args):
         raise DiveError(msg, exc.status_code, detail) from exc
     except ValueError as exc:  # the web app's global handler turns these into 400s
         raise DiveError(str(exc), 400) from exc
+    except (OSError, RuntimeError, KeyError, IndexError) as exc:
+        # unreadable folders, missing files and failed recomputations must reach
+        # the user as a message, not leave a view busy with nothing shown
+        raise DiveError(f"{type(exc).__name__}: {exc}", 500) from exc
 
 
 async def call(fn: Callable, *args):

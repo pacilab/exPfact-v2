@@ -21,7 +21,7 @@ import numpy as np
 from ui.dive.chart import Chart, nearest
 from ui.dive.help import help_button
 from ui.dive.tokens import CLASS_HINT, CLASS_LABEL
-from ui.theme import C
+from ui.theme import ERR, C
 from ui.widgets import _safe_update
 
 
@@ -136,7 +136,7 @@ class Inspector:
         try:
             self.data = await st.overview(ds.id)
         except Exception as exc:
-            self.body.controls = [ft.Text(str(exc), color="#c93a3a", size=14)]
+            self.body.controls = [ft.Text(str(exc), color=ERR, size=14)]
             _safe_update(self.body)
             return
         self._render()

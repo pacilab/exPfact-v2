@@ -21,7 +21,7 @@ from typing import Callable, Iterable, List, Optional, Sequence, Tuple
 
 import flet as ft
 
-from ui.theme import C, RADIUS, tint
+from ui.theme import ERR, OK, WARN, C, RADIUS, tint
 
 
 async def _call(cb: Optional[Callable], *args) -> None:
@@ -83,7 +83,7 @@ def hint(text: str, *, icon=ft.Icons.INFO_OUTLINE, color=None, visible: bool = T
 
 
 def callout(text: str, kind: str = "info", visible: bool = True) -> ft.Container:
-    color = {"info": C.PRIMARY, "warn": "#E67700", "error": "#E03131", "ok": "#2F9E44"}[kind]
+    color = {"info": C.PRIMARY, "warn": WARN, "error": ERR, "ok": OK}[kind]
     icon = {"info": ft.Icons.INFO_OUTLINE, "warn": ft.Icons.WARNING_AMBER_ROUNDED,
             "error": ft.Icons.ERROR_OUTLINE, "ok": ft.Icons.CHECK_CIRCLE_OUTLINE}[kind]
     txt = ft.Text(text, size=14, expand=True)
