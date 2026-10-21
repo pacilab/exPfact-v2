@@ -165,11 +165,18 @@ def run_descriptive() -> None:
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description="Select and analyze top protection factor solutions.")
-    parser.add_argument("--res", required=True, help="Prefix of result files to analyze (e.g., 'out')")
+    parser.add_argument("--res", required=True,
+                        help="Prefix of result files to analyze (e.g., 'out', or 'results/run1/out'); "
+                             "the summary files are written next to the replicate files")
     parser.add_argument("--top", type=float, default=50.0, help="Top %% of solutions to include [default: 50]")
 
     opts = parser.parse_args()
 
     log.info("Running descriptive_statistics.py")
-    select_top_solutions(opts.res, opts.top)
+    folder, prefix = os.path.split(opts.res)
+    if folder:
+        # the replicate files are matched by name inside their folder, and the
+        # summary files (diff.list, all.sp, *.pfact) belong next to them
+        os.chdir(folder)
+    select_top_solutions(prefix, opts.top)
     run_descriptive()
