@@ -70,6 +70,14 @@ def loo_dataset(dexp: np.ndarray, time_points: np.ndarray, k: int) -> Tuple[np.n
     return dexp_train, times_train, dexp_test, times_test
 
 
+def _remove_fold_files(out_file: str) -> None:
+    for ext in (".Dpred", ".diff", ".pfact"):
+        try:
+            os.remove(out_file + ext)
+        except FileNotFoundError:
+            pass
+
+
 def loo_crossval(
     dexp: np.ndarray,
     time_points: np.ndarray,
@@ -95,7 +103,8 @@ def loo_crossval(
             log.warning(f"Fold {k + 1}: the held-out time point has no data; fold skipped.")
             continue
         out_file = f"{prefix}_CVfold.rm{k}"
-        run(
+        _remove_fold_files(out_file)   # never score a file left over from an earlier run
+        *_, info = run(
             base_dir=os.getcwd(),
             dexp=dexp_train,
             assignments=ass,
@@ -114,8 +123,9 @@ def loo_crossval(
             n_term_exclude=n_term_exclude,
             kint_reference=kint_reference,
         )
-        if not os.path.isfile(out_file + ".pfact"):
-            log.warning(f"Fold {k + 1}: the fit failed or did not converge; fold skipped.")
+        if not (info["finite"] and info["converged"]):
+            log.warning(f"Fold {k + 1}: the fit failed or did not converge ({info['message']}); "
+                        f"fold skipped.")
             continue
 
         pfact = read_pfact(out_file + ".pfact")
@@ -125,11 +135,7 @@ def loo_crossval(
         diff = np.loadtxt(out_file + ".diff")
         train.append(float(diff[1] if diff.ndim == 1 else np.nansum(diff[:, 1])))
 
-        for ext in [".Dpred", ".diff", ".pfact"]:
-            try:
-                os.remove(out_file + ext)
-            except FileNotFoundError:
-                pass
+        _remove_fold_files(out_file)
 
     if not test:
         return float("nan"), float("nan")
