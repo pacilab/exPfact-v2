@@ -58,6 +58,7 @@ if str(_HERE) not in sys.path:
     sys.path.insert(0, str(_HERE))
 
 from read import read_pfact, read_seq, read_dexp, read_dynamix, read_fitting_settings
+from validation import validate_assignments
 from kint import calculate_kint_for_sequence
 from kback import build_kback_matrix
 
@@ -885,6 +886,8 @@ def main() -> None:
     logger.info(f"Reading sequence    : {args.seq}")
     seq  = read_seq(args.seq)
     resn = args.res1 + len(seq) - 1
+    # peptide ranges index the rate array directly; reject any outside the sequence
+    validate_assignments(np.asarray(assignments), resn, 1)
 
     logger.info(
         f"Computing kint  (T={args.temperature} K, pH={args.pH}, "
