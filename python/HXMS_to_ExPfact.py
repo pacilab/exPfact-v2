@@ -9,12 +9,11 @@ Description:
     Parses an HXMS-format deuterium uptake file (METADATA/PTM/TITLE_TP
     table) and converts it into the file formats used by exPfact: a
     protein sequence file, a metadata summary, a peptide assignment
-    file, and an uptake file. By default, uptake is normalized to a
-    fractional (0-1) scale, either against the theoretical number of
-    exchangeable amides or against the empirical uptake at the final
-    labeling timepoint. Alternatively, --norm-method none skips
-    normalization and writes the raw absolute deuteron uptake (Da),
-    e.g. for use with exPfact's --bx-correct fitting mode.
+    file, and an uptake file. Uptake is written in absolute daltons by
+    default, which is the scale ExPfact 2 fits. The fractional options
+    remain available: --norm-method theoretical divides by the number of
+    exchangeable amides and --norm-method empirical by the uptake at the
+    final labeling timepoint.
 
 Inputs:
     hxms_file (positional): path to the input HXMS file.
@@ -259,7 +258,7 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
     protein_seq = hxms_data.metadata.get('protein_sequence', "") or ""
 
     if not protein_seq:
-        logger.warning("No protein sequence found in metadata. N_exchangeable calculation may be less accurate.")
+        logger.info("No protein sequence in metadata; N_exchangeable is counted from the peptide sequences.")
 
     if norm_method == "none":
         logger.info(f"Keeping HXMS absolute deuteron counts (Da) unnormalized")
@@ -413,9 +412,9 @@ def main():
                         help="Minimum fraction of peptide columns present to keep a time row (default: 0.00) no filtering.")
     parser.add_argument("--n-term-exclude", type=int, default=1,
                         help="Number of N-terminal residues to exclude from each peptide (default: 1)")
-    parser.add_argument("--norm-method", type=str, choices=["theoretical", "empirical", "none"], default="theoretical",
-                        help="Normalization method: 'theoretical' divides by n_exchangeable, 'empirical' divides by uptake at final timepoint, "
-                             "'none' keeps the raw absolute deuteron uptake (Da) unnormalized (default: theoretical)")
+    parser.add_argument("--norm-method", type=str, choices=["theoretical", "empirical", "none"], default="none",
+                        help="Normalization method: 'none' keeps the raw absolute deuteron uptake in Da, the scale ExPfact 2 fits (default); "
+                             "'theoretical' divides by n_exchangeable; 'empirical' divides by uptake at the final timepoint")
     args = parser.parse_args()
 
     if not os.path.exists(args.hxms_file):
