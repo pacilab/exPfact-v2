@@ -174,6 +174,7 @@ class TestExpfactHxmsRoundtrip:
         
         # 3. Convert ExPfact -> HXMS
         convert_expfact_to_hxms(
+            norm_method="theoretical",  # synthetic data are 0-1 fractions
             ass_path=ass_path,
             dexp_path=dexp_path,
             seq_path=seq_path,
@@ -193,7 +194,7 @@ class TestExpfactHxmsRoundtrip:
         hxms_data = read_hxms_file(hxms_path)
         write_seq_file(hxms_data, roundtrip_prefix)
         write_meta_data_file(hxms_data, roundtrip_prefix)
-        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0, n_term_exclude=1)
+        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0, n_term_exclude=1, norm_method="theoretical")
         
         # 5. Compare original and round-tripped files
         print("\n--- Comparing Original vs Round-tripped ---")
@@ -308,6 +309,7 @@ class TestExpfactHxmsRoundtrip:
         
         # Convert ExPfact -> HXMS
         convert_expfact_to_hxms(
+            norm_method="theoretical",  # synthetic data are 0-1 fractions
             ass_path=ass_path,
             dexp_path=dexp_path,
             seq_path=seq_path,
@@ -319,7 +321,7 @@ class TestExpfactHxmsRoundtrip:
         roundtrip_prefix = os.path.join(temp_dir, "proline_rt")
         hxms_data = read_hxms_file(hxms_path)
         write_seq_file(hxms_data, roundtrip_prefix)
-        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0)
+        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0, norm_method="theoretical")
         
         # Compare uptake values
         orig_dexp = pd.read_csv(dexp_path, sep=r"\s+", header=None)
@@ -373,6 +375,7 @@ class TestExpfactHxmsRoundtrip:
         
         # Convert ExPfact -> HXMS
         convert_expfact_to_hxms(
+            norm_method="theoretical",  # synthetic data are 0-1 fractions
             ass_path=ass_path,
             dexp_path=dexp_path,
             seq_path=seq_path,
@@ -384,7 +387,7 @@ class TestExpfactHxmsRoundtrip:
         roundtrip_prefix = os.path.join(temp_dir, "edge_time_rt")
         hxms_data = read_hxms_file(hxms_path)
         write_seq_file(hxms_data, roundtrip_prefix)
-        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0)
+        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0, norm_method="theoretical")
         
         # Compare time values
         orig_dexp = pd.read_csv(dexp_path, sep=r"\s+", header=None)
@@ -438,6 +441,7 @@ class TestExpfactHxmsRoundtrip:
         
         # Convert ExPfact -> HXMS
         convert_expfact_to_hxms(
+            norm_method="theoretical",  # synthetic data are 0-1 fractions
             ass_path=ass_path,
             dexp_path=dexp_path,
             seq_path=seq_path,
@@ -449,7 +453,7 @@ class TestExpfactHxmsRoundtrip:
         roundtrip_prefix = os.path.join(temp_dir, "overlap_rt")
         hxms_data = read_hxms_file(hxms_path)
         write_seq_file(hxms_data, roundtrip_prefix)
-        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0)
+        write_ass_and_dexp_files(hxms_data, roundtrip_prefix, coverage_threshold=0.0, norm_method="theoretical")
         
         # Compare
         orig_dexp = pd.read_csv(dexp_path, sep=r"\s+", header=None)
@@ -506,7 +510,7 @@ class TestExpfactHxmsRoundtrip:
         
         write_seq_file(hxms_data, expfact_prefix)
         write_meta_data_file(hxms_data, expfact_prefix)
-        write_ass_and_dexp_files(hxms_data, expfact_prefix, coverage_threshold=0.0, n_term_exclude=1)
+        write_ass_and_dexp_files(hxms_data, expfact_prefix, coverage_threshold=0.0, n_term_exclude=1, norm_method="theoretical")
         
         # Check files were created
         seq_path = f"{expfact_prefix}.seq"
@@ -530,6 +534,7 @@ class TestExpfactHxmsRoundtrip:
         hxms_roundtrip_path = os.path.join(temp_dir, f"{base_name}_roundtrip.hxms")
         
         convert_expfact_to_hxms(
+            norm_method="theoretical",  # synthetic data are 0-1 fractions
             ass_path=ass_path,
             dexp_path=dexp_path,
             seq_path=seq_path,
@@ -548,7 +553,7 @@ class TestExpfactHxmsRoundtrip:
         
         hxms_data_rt = read_hxms_file(hxms_roundtrip_path)
         write_seq_file(hxms_data_rt, roundtrip_prefix)
-        write_ass_and_dexp_files(hxms_data_rt, roundtrip_prefix, coverage_threshold=0.0, n_term_exclude=1)
+        write_ass_and_dexp_files(hxms_data_rt, roundtrip_prefix, coverage_threshold=0.0, n_term_exclude=1, norm_method="theoretical")
         
         # Step 4: Compare first and second ExPfact outputs
         print("\n--- Step 4: Comparing First vs Second ExPfact Outputs ---")
@@ -724,7 +729,7 @@ class TestExpfactHxmsRoundtrip:
         
         write_seq_file(original_hxms_data, expfact_prefix)
         write_meta_data_file(original_hxms_data, expfact_prefix)
-        write_ass_and_dexp_files(original_hxms_data, expfact_prefix, coverage_threshold=0.0, n_term_exclude=1)
+        write_ass_and_dexp_files(original_hxms_data, expfact_prefix, coverage_threshold=0.0, n_term_exclude=1, norm_method="theoretical")
         
         seq_path = f"{expfact_prefix}.seq"
         ass_path = f"{expfact_prefix}.ass"
@@ -738,6 +743,7 @@ class TestExpfactHxmsRoundtrip:
         reconstructed_hxms_path = os.path.join(temp_dir, f"{base_name}_reconstructed.hxms")
         
         convert_expfact_to_hxms(
+            norm_method="theoretical",  # synthetic data are 0-1 fractions
             ass_path=ass_path,
             dexp_path=dexp_path,
             seq_path=seq_path,
@@ -925,6 +931,7 @@ class TestExpfactHxmsRoundtrip:
 
         # Convert ExPfact -> HXMS (calculates absolute deuteron counts in Da = fractional * N_exch)
         convert_expfact_to_hxms(
+            norm_method="theoretical",  # synthetic data are 0-1 fractions
             ass_path=ass_path,
             dexp_path=dexp_path,
             seq_path=seq_path,

@@ -32,6 +32,7 @@ Outputs:
 """
 
 import os
+import sys
 import argparse
 import collections
 import numpy as np
@@ -156,8 +157,18 @@ def read_hxms_file(hxms_file_path: str) -> HxmsData:
                 header_idx = i
                 break
     if header_idx is None:
-        print("Error: 'TITLE_TP' line not found in HXMS file.")
-        return hxms_data
+        raise ValueError(f"{hxms_file_path}: no 'TITLE_TP' header line, so this is not a readable HXMS file.")
+
+    # The data table has no protein/state column: every row belongs to the one
+    # protein and state the metadata declares. A file declaring more cannot be
+    # split reliably, so it is refused instead of silently using the last one.
+    combos = [(p, st) for p in hxms_data.proteins for st in (hxms_data.states.get(p) or [""])]
+    if len(combos) > 1:
+        listed = ", ".join(f"{p}/{st}" if st else p for p, st in combos)
+        raise ValueError(
+            f"{hxms_file_path} declares {len(combos)} protein/state combinations ({listed}), but its "
+            f"data table cannot be attributed to them. Split the file into one protein state per file."
+        )
 
     df = pd.read_csv(
         hxms_file_path,
@@ -224,6 +235,10 @@ def read_hxms_file(hxms_file_path: str) -> HxmsData:
         hxms_data.states[protein_name].append(protein_state)
 
     total_peps = len(hxms_data.peptides[protein_name][protein_state]) if protein_name and protein_state else 0
+    if not (protein_name and protein_state):
+        raise ValueError(f"{hxms_file_path}: METADATA PROTEIN_NAME and PROTEIN_STATE are required.")
+    if total_peps == 0:
+        raise ValueError(f"{hxms_file_path}: no peptide rows could be read from the data table.")
     print(f"Total unique peptides collected: {total_peps}")
     return hxms_data
 
@@ -231,20 +246,21 @@ def write_seq_file(hxms_data: HxmsData, output_prefix: str):
     """Keep .seq as before: ONLY the full protein sequence."""
     seq_file_path = f"{output_prefix}.seq"
     with open(seq_file_path, 'w') as f:
-        f.write(hxms_data.metadata['protein_sequence'])
+        f.write(hxms_data.metadata.get('protein_sequence', ''))
     print(f"Generated {seq_file_path}")
 
 def write_meta_data_file(hxms_data: HxmsData, output_prefix: str):
     meta_file_path = f"{output_prefix}_meta.txt"
     with open(meta_file_path, 'w') as f:
-        f.write(f"PROTEIN_NAME: {hxms_data.metadata['protein_name']}\n")
-        f.write(f"PROTEIN_STATE: {hxms_data.metadata['protein_state']}\n")
-        f.write(f"TEMPERATURE(K): {hxms_data.metadata['temperature']}\n")
-        f.write(f"pH(READ): {hxms_data.metadata['ph']}\n")
-        f.write(f"D2O_SATURATION: {hxms_data.metadata['saturation']}\n")
+        md = hxms_data.metadata
+        f.write(f"PROTEIN_NAME: {md.get('protein_name', '')}\n")
+        f.write(f"PROTEIN_STATE: {md.get('protein_state', '')}\n")
+        f.write(f"TEMPERATURE(K): {md.get('temperature', '')}\n")
+        f.write(f"pH(READ): {md.get('ph', '')}\n")
+        f.write(f"D2O_SATURATION: {md.get('saturation', '')}\n")
     print(f"Generated {meta_file_path}")
 
-def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_threshold: float = 0.80, n_term_exclude: int = 1, norm_method: str = "theoretical"):
+def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_threshold: float = 0.0, n_term_exclude: int = 1, norm_method: str = "none"):
     ass_file_path = f"{output_prefix}.ass"
     dexp_file_path = f"{output_prefix}.dexp"
     envelope_file_path = f"{output_prefix}.envelope"
@@ -252,10 +268,14 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
     protein = hxms_data.proteins[0] if hxms_data.proteins else ""
     state = hxms_data.states[protein][0] if protein and hxms_data.states[protein] else ""
     if not protein or not state:
-        logger.error("No protein or state found in HXMS data to process peptides.")
-        return
+        raise ValueError("No protein or state found in the HXMS data to process peptides.")
 
     protein_seq = hxms_data.metadata.get('protein_sequence', "") or ""
+    if norm_method == "theoretical" and not protein_seq:
+        raise ValueError(
+            "'theoretical' normalization divides by each peptide's exchangeable-amide count, which "
+            "needs METADATA PROTEIN_SEQUENCE (to leave out prolines). Add it, or use --norm-method none."
+        )
 
     if not protein_seq:
         logger.info("No protein sequence in metadata; N_exchangeable is counted from the peptide sequences.")
@@ -419,9 +439,13 @@ def main():
 
     if not os.path.exists(args.hxms_file):
         print(f"Error: HXMS file not found at {args.hxms_file}")
-        return
+        sys.exit(1)
 
-    hxms_data = read_hxms_file(args.hxms_file)
+    try:
+        hxms_data = read_hxms_file(args.hxms_file)
+    except ValueError as exc:
+        print(f"Error: {exc}")
+        sys.exit(1)
     write_seq_file(hxms_data, args.output_prefix)          # .seq: full protein sequence only
     write_meta_data_file(hxms_data, args.output_prefix)
     write_ass_and_dexp_files(hxms_data, args.output_prefix,
