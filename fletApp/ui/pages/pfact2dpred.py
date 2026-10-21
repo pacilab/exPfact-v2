@@ -38,11 +38,12 @@ class Pfact2DpredPage:
         self.temp = NumberField("Temperature  (--temp)", 300.0, min_value=0, max_value=500, suffix="K", expand=True)
         self.ph = NumberField("pH  (--pH)", 7.0, min_value=0, max_value=14, expand=True, tooltip=PH_TIP)
         self.nrep = NumberField("Replicates  (--nrep)", 1, integer=True, min_value=1, max_value=100, expand=True)
-        self.eps = NumberField("Noise ε  (--eps)", 0.0, min_value=0, max_value=1, expand=True)
+        self.eps = NumberField("Noise ε  (--eps)", 0.0, min_value=0, max_value=10, expand=True,
+                               tooltip="Gaussian noise std, in the output unit (Da, or fraction with --fraction).")
         self.out = TextInput("Output prefix  (--out)", "dpred_out", expand=True)
         self.nterm = Choice([("1", "Exclude 1st residue"), ("2", "Exclude 1st + 2nd")], "1",
                             label_text="N-terminal exclusion  (--n-term-exclude)")
-        self.absolute = Check("Absolute deuterium counts (default: normalized 0–1)  (--absolute)", False)
+        self.fraction = Check("Normalized 0–1 output instead of absolute Da  (--fraction)", False)
         self.outputs = OutputsPanel(app)
         self.run_btn = run_button("Predict D-uptake", self._run)
         app.register_run_button(self.run_btn)
@@ -51,7 +52,7 @@ class Pfact2DpredPage:
                     [self.pfact.control, self.ass.control, self.times.control, self.seq.control]),
             section("Conditions & output", ft.Icons.SCIENCE_OUTLINED, [
                 ft.Row([self.temp.control, self.ph.control]), ft.Row([self.nrep.control, self.eps.control]),
-                self.out.control, self.nterm.control, self.absolute.control]),
+                self.out.control, self.nterm.control, self.fraction.control]),
         ]
         side = [self.outputs.control,
                 about_card("What this does", [
@@ -67,9 +68,10 @@ class Pfact2DpredPage:
             "--temp", str(float(self.temp.value)), "--pH", str(float(self.ph.value)),
             "--nrep", str(int(self.nrep.value)), "--eps", str(float(self.eps.value)),
             "--n-term-exclude", self.nterm.value,
+            "--kint-reference", self.app.settings.kint_reference,
         ]
-        if self.absolute.value:
-            args.append("--absolute")
+        if self.fraction.value:
+            args.append("--fraction")
         return args
 
     async def primary_action(self):

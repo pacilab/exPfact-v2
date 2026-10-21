@@ -42,7 +42,7 @@ class IsotopesPage:
         self.ass = FileField(app, "Assignments file  (--ass)", exts=["ass", "list", "txt"])
         self.seq = FileField(app, "Sequence file  (--seq)", exts=["seq", "txt"])
         self.pfact = FileField(app, "Pfact file  (--pfact)", exts=["pfact", "txt"])
-        self.times = FileField(app, "Times file  (--times)", exts=["times", "txt", "dat"])
+        self.times = FileField(app, "Labeling times file, hours  (--times)", exts=["times", "txt", "dat"])
         self.t_label = NumberField("Labeling temperature  (--T_label)", 300.0, min_value=0, max_value=500,
                                    suffix="K", expand=True)
         self.ph_label = NumberField("Labeling pH  (--pH_label)", 7.0, min_value=0, max_value=14, expand=True,

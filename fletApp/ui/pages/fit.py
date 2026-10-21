@@ -28,7 +28,7 @@ import numpy as np
 from services import dataset as dsm
 from services import plots
 from ui import dialogs
-from ui.theme import ACCENT, C
+from ui.theme import ACCENT, ERR, OK, WARN, C
 from ui.widgets import (Check, Choice, FileField, ImageView, NumberField, Select, StatTile, TextInput,
                         Toggle, _safe_update, action_bar, callout, hint, label, run_button, section,
                         set_visible)
@@ -55,7 +55,12 @@ class FitPage:
         self._gen = 0
         self._plot_gen = 0
         self._suppress_nan_prompt = False
+        self._ds_key = None
+        self._scale_key = None
+        self._default_optimizer = app.settings.default_optimizer
+        self._norm_before_bx: Optional[str] = None
         self.prefix_listeners = []
+        self.run_listeners = []   # called with (run_folder, prefix) when a fit starts
         self.control = self._build()
 
     # ════════════════════════════════════════════════════════════════════════
@@ -80,21 +85,25 @@ class FitPage:
                                on_change=lambda v: self._reload())
         self.time_unit = Select("Time unit in CSV", ["min", "sec", "hr"], "min", width=150,
                                 on_change=lambda v: self._reload())
-        self.raw_warn = callout("Raw-Da input (normalization 3) needs back-exchange correction: exPfact.py "
-                                "refuses to fit daltons against the fractional model. Enable back-exchange "
-                                "correction below, or use normalization 1 or 2.", "warn", visible=False)
         self.dynamx_panel = ft.Column([
             self.csv.control,
             ft.Row([self.state.control, self.fmt_chip], vertical_alignment=ft.CrossAxisAlignment.START),
             ft.Row([self.norm.control, self.d2o.control], vertical_alignment=ft.CrossAxisAlignment.START),
-            self.time_unit.control, self.raw_warn,
+            self.time_unit.control,
         ], spacing=12)
 
         self.dexp = FileField(app, "Dexp file  (--dexp)", exts=["dexp", "Dexp", "txt"],
                               on_change=self._dexp_changed)
         self.ass = FileField(app, "Assignments file  (--ass)", exts=["ass", "list", "txt"],
                              on_change=lambda v: self._reload())
-        self.legacy_panel = ft.Column([self.dexp.control, self.ass.control], spacing=12, visible=False)
+        self.dexp_scale = Select("Uptake scale of the .dexp  (--dexp-scale)",
+                                 [("Da", "Absolute uptake (Da)"),
+                                  ("fraction", "Fraction 0–1 (rescaled to Da by amide count)")], "Da",
+                                 expand=True, tooltip="ExPfact 2 fits absolute uptake in Da. A 0–1 fractional "
+                                                      "file is multiplied by each peptide's exchangeable-amide "
+                                                      "count before fitting. Preset from the loaded values.")
+        self.legacy_panel = ft.Column([self.dexp.control, self.ass.control, self.dexp_scale.control], spacing=12,
+                                      visible=False)
 
         self.seq = FileField(app, "Sequence file  (--seq)", exts=["seq", "txt", "fasta"],
                              on_change=lambda v: self._reload())
@@ -119,7 +128,10 @@ class FitPage:
                                       "pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply "
                                       "it before entering this value.")
         self.harm = NumberField("Harmonic penalty  (--harm)", 0.0, min_value=0, expand=True, fmt="g")
-        self.rep = NumberField("Replicates  (--rep)", 1, integer=True, min_value=1, max_value=5000, expand=True)
+        self.rep = NumberField("Replicates  (--rep)", 20, integer=True, min_value=1, max_value=5000, expand=True,
+                               on_change=lambda v: self._rep_changed())
+        self.rep_hint = hint("Fewer than 10 replicates: DIVE's ensemble analysis needs at least 10.")
+        self.rep_hint.visible = False
         max_cores = os.cpu_count() or 1
         self.ncores = NumberField(f"Cores  (--ncores, max {max_cores})", max(1, int(max_cores * 0.25)),
                                   integer=True, min_value=1, max_value=max_cores, expand=True)
@@ -139,8 +151,10 @@ class FitPage:
         self.anneal_status = ft.Text("Not configured", size=14, color=C.ON_SURFACE_VARIANT)
         run_settings = section("Experiment & run", ft.Icons.SCIENCE_OUTLINED, [
             ft.Row([self.temp.control, self.ph.control]),
-            ft.Row([self.harm.control, self.rep.control]),
+            ft.Row([self.harm.control, self.rep.control]), self.rep_hint,
             ft.Row([self.ncores.control, self.out.control]),
+            hint("Each run writes into its own folder, results/<prefix> (or <prefix>_2, _3… if it "
+                 "already exists), which DIVE can open directly."),
             self.nterm.control,
             ft.Column([label("Peptide exclusion  (--exclude)"), excl_row], spacing=6),
             ft.Column([self.anneal_on.control,
@@ -181,7 +195,7 @@ class FitPage:
         self.perturb_on = Toggle("Perturb initial values  (--perturb-std)", False, on_change=self._init_changed)
         self.perturb_std = NumberField("Std", 1.0, min_value=0.01, max_value=10, expand=True)
         self.perturb_dist = Select("Distribution  (--perturb-dist)", ["normal", "uniform"], "normal", expand=True)
-        self.rand_on = Toggle("Random search  (--rand)", False, on_change=self._init_changed)
+        self.rand_on = Toggle("Random search  (--rand)", True, on_change=self._init_changed)
         self.rand = NumberField("Search steps", 1000, integer=True, min_value=0, max_value=100000, expand=True)
         self.init_body = ft.Column([
             self.pfact_on.control, self.pfact.control, self.perturb_on.control,
@@ -235,13 +249,15 @@ class FitPage:
 
     def _norm_changed(self, v, reload: bool = True):
         set_visible(v == "1", self.d2o.control)
-        self._raw_warn_refresh()
         if reload:
             self._reload()
 
-    def _raw_warn_refresh(self):
-        show = self.mode.value == "dynamx" and self.norm.value == "3" and not self.bx_on.value
-        set_visible(show, self.raw_warn)
+    def _rep_changed(self):
+        try:
+            low = int(self.rep.value) < 10
+        except (TypeError, ValueError):
+            low = False
+        set_visible(low and not self.anneal_on.value, self.rep_hint)
 
     def _weights_toggled(self, v):
         self.weights.disabled = not v
@@ -254,15 +270,19 @@ class FitPage:
         on = bool(self.bx_on.value)
         set_visible(on, self.bx_body)
         if on:
-            self._norm_before_bx = self.norm.value
+            if not self.norm.disabled:
+                self._norm_before_bx = self.norm.value
             self.norm.value = "3"
             self.norm.disabled = True
             self.norm.dd.helper_text = "Forced to 3 (raw Da) by back-exchange correction"
         else:
+            if self.norm.disabled and self._norm_before_bx:
+                # give back the normalization the user had before BX forced raw Da
+                self.norm.value = self._norm_before_bx
+            self._norm_before_bx = None
             self.norm.disabled = False
             self.norm.dd.helper_text = None
         set_visible(self.norm.value == "1", self.d2o.control)
-        self._raw_warn_refresh()
         self._bx_refresh()
         self._reload()
 
@@ -311,6 +331,7 @@ class FitPage:
         self.anneal_load_btn.disabled = not on
         for f in (self.harm, self.rep):
             f.disabled = on
+        self._rep_changed()
         self.init_section.disabled = on
         self.init_section.opacity = 0.45 if on else 1.0
         for c in (self.anneal_cfg_btn, self.anneal_load_btn, self.init_section):
@@ -338,8 +359,14 @@ class FitPage:
                                   f"kint reference {s.kint_reference}  (change in Settings)")
 
     def on_settings_changed(self):
-        self.method.value = self.app.settings.default_optimizer
-        self._method_changed(self.method.value)
+        # Only a change of the default optimizer itself may touch the form's
+        # method and tolerance; other Settings edits must not reset them.
+        default = self.app.settings.default_optimizer
+        if default != self._default_optimizer:
+            self._default_optimizer = default
+            self.method.value = default
+            self._method_changed(default)
+            _safe_update(self.method.control, self.tol.control)
         self._update_bounds_text()
         _safe_update(self.bounds_text)
 
@@ -604,6 +631,8 @@ class FitPage:
             return
         args = self._load_args()
         if args is None:
+            self.loading.visible = False
+            _safe_update(self.loading)
             self._set_dataset(None)
             return
         self.loading.visible = True
@@ -617,14 +646,22 @@ class FitPage:
         except Exception as exc:
             ds, err = None, str(exc)
         if gen != self._gen:
-            return
+            return   # a newer load owns the spinner and will hide it
         self.loading.visible = False
-        self.loading.update()
+        _safe_update(self.loading)
         self._set_dataset(ds, err)
 
+    def _dataset_key(self, ds: dsm.Dataset):
+        """What makes two loads 'the same dataset' for peptide exclusions."""
+        src = (self.csv.value, ds.state) if ds.source == "dynamx" else (self.dexp.value, self.ass.value)
+        return (ds.source, *src, ds.n_peptides, ds.assignments.tobytes())
+
     def _set_dataset(self, ds: Optional[dsm.Dataset], err: Optional[str] = None):
-        prev = self.ds
         self.ds = ds
+        self.app.set_run_blocked(
+            self.run_btn,
+            "Load data first" if ds is None
+            else ("Cannot fit these inputs: " + "; ".join(ds.issues)) if ds.issues else None)
         self.error_box.visible = bool(err)
         if err:
             self.error_box.data.value = f"Could not load the data: {err}"
@@ -636,8 +673,20 @@ class FitPage:
             self.ds_sub.value = "Pick a DynamX CSV, or a .dexp + .ass pair, to see your data here."
             _safe_update(self.control)
             return
-        if prev is None or prev.n_peptides != ds.n_peptides:
-            self.excluded = [i for i in self.excluded if i <= ds.n_peptides]
+        key = self._dataset_key(ds)
+        if self._ds_key is not None and key != self._ds_key and self.excluded:
+            # exclusions are peptide numbers of one dataset; never carry them to another
+            self.excluded = []
+            self._exclusion_changed()
+            self.app.toast("Peptide exclusions cleared for the new dataset.", "info")
+        self._ds_key = key
+        if ds.source == "dexp":
+            scale_key = (self.dexp.value,)
+            if scale_key != self._scale_key:
+                # preset the scale from the values each time a different file is loaded
+                self._scale_key = scale_key
+                self.dexp_scale.value = ds.uptake_unit
+                _safe_update(self.dexp_scale.control)
         self.summary = dsm.summarize(ds, self.excluded)
         self.empty.visible = False
         self.content_box.visible = True
@@ -649,6 +698,8 @@ class FitPage:
         else:
             bits.append("legacy .dexp + .ass")
         bits.append("uptake in Da" if ds.uptake_unit == "Da" else "fractional uptake")
+        if ds.issues:
+            bits.append("not ready to fit")
         if not ds.sequence:
             bits.append("no sequence loaded")
         self.ds_sub.value = " · ".join(bits)
@@ -675,7 +726,7 @@ class FitPage:
         self.t_time.set(f"{s.n_times}", f"{dsm.fmt_time(float(np.nanmin(s.times)))} – "
                                         f"{dsm.fmt_time(float(np.nanmax(s.times)))} {ds.time_unit}"
                         if s.n_times else "")
-        cov_color = "#2F9E44" if s.coverage_pct >= 90 else ("#E67700" if s.coverage_pct >= 70 else "#E03131")
+        cov_color = OK if s.coverage_pct >= 90 else (WARN if s.coverage_pct >= 70 else ERR)
         self.t_cov.set(f"{s.coverage_pct:.1f}%",
                        f"{s.covered}/{s.seq_len} residues" + ("" if s.seq_len_known else " (to last peptide end)"),
                        cov_color)
@@ -683,7 +734,7 @@ class FitPage:
         self.t_len.set(f"{s.pep_len_mean:.1f}", f"mean length · {s.pep_len_min}–{s.pep_len_max} aa")
         pct = 100 * s.n_missing / s.n_values if s.n_values else 0
         self.t_miss.set(f"{s.n_missing}", f"{pct:.1f}% of {s.n_values} values",
-                        "#E67700" if s.n_missing else "#2F9E44")
+                        WARN if s.n_missing else OK)
         unit = "Da" if ds.uptake_unit == "Da" else ""
         self.t_up.set(f"{s.uptake_min:.2f} – {s.uptake_max:.2f} {unit}".strip(),
                       "fraction deuterated" if ds.uptake_unit == "fraction" else "absolute deuterons")
@@ -692,6 +743,8 @@ class FitPage:
                       ACCENT if s.excluded else None)
 
         notes = []
+        for n in ds.issues:
+            notes.append(callout(f"Cannot fit these inputs: {n}", "error"))
         for n in ds.notes:
             notes.append(callout(n, "warn"))
         if s.gaps:
@@ -866,6 +919,8 @@ class FitPage:
             self._suppress_nan_prompt = True
             self.dexp.value = cfg["dexp_file"]
             self._suppress_nan_prompt = False
+            self.dexp_scale.value = cfg.get("dexp_scale") or "Da"
+            self._scale_key = (self.dexp.value,)
         if cfg.get("assignments"):
             self.ass.value = cfg["assignments"]
         if cfg.get("sequence_file"):
@@ -930,31 +985,48 @@ class FitPage:
                 self.bx_drop.value = bool(cfg.get("bx_joint_drop_last"))
         self._bx_toggled()
         self.control.update()
+        ref = cfg.get("kint_reference")
+        if ref and ref != self.app.settings.kint_reference:
+            await self.app.alert(
+                "Different kint reference",
+                f"This run used the {ref} intrinsic-rate reference, but Settings is set to "
+                f"{self.app.settings.kint_reference}. Change it in Settings to reproduce the run.", "warn")
 
     # ════════════════════════════════════════════════════════════════════════
     # run
     # ════════════════════════════════════════════════════════════════════════
-    def build_args(self) -> List[str]:
-        """exPfact.py arguments, identical to the PyQt ExpfactTab. Raises ValueError on bad input."""
+    def build_args(self, run_dir: Optional[str] = None) -> List[str]:
+        """exPfact.py arguments. Raises ValueError on bad input.
+
+        *run_dir* is the per-run folder the fit runs in; input paths are made
+        absolute so they resolve from there.
+        """
         s = self.app.settings
         n_term = self.nterm.value
         use_dynamix = self.mode.value == "dynamx"
+        ab = os.path.abspath
+        out = (self.out.value or "").strip()
+        if not out or os.sep in out or (os.altsep and os.altsep in out):
+            raise ValueError("Output prefix is required and must be a plain name (no folder).")
         if use_dynamix:
-            missing = [n for n, v in (("DynamX CSV file", self.csv.value), ("Sequence file", self.seq.value),
-                                      ("Output prefix", self.out.value)) if not v]
+            missing = [n for n, v in (("DynamX CSV file", self.csv.value), ("Sequence file", self.seq.value))
+                       if not v]
             if missing:
                 raise ValueError("Missing required fields: " + ", ".join(missing))
             norm = self.norm.value
-            args = ["--dynamix", self.csv.value, "--norm_method", norm,
-                    "--input_time_unit", self.time_unit.value, "--seq", self.seq.value]
+            args = ["--dynamix", ab(self.csv.value), "--norm_method", norm,
+                    "--input_time_unit", self.time_unit.value, "--seq", ab(self.seq.value),
+                    "--dynamix-format", (self.ds.csv_format if self.ds is not None and self.ds.csv_format
+                                         else "auto")]
             if self.state.value:
                 args += ["--state", self.state.value]
             if norm == "1":
                 args += ["--d2o_perc", str(float(self.d2o.value))]
         else:
-            if not all([self.dexp.value, self.ass.value, self.seq.value, self.out.value]):
-                raise ValueError("Dexp, Assignments, Sequence, and Output Prefix are required.")
-            args = ["--dexp", self.dexp.value, "--ass", self.ass.value, "--seq", self.seq.value]
+            if not all([self.dexp.value, self.ass.value, self.seq.value]):
+                raise ValueError("Dexp, Assignments and Sequence files are required.")
+            args = ["--dexp", ab(self.dexp.value), "--ass", ab(self.ass.value), "--seq", ab(self.seq.value),
+                    "--dexp-scale", self.dexp_scale.value]
 
         args += [
             "--temp", str(float(self.temp.value)),
@@ -962,19 +1034,21 @@ class FitPage:
             "--harm", f"{float(self.harm.value):.10e}",
             "--rep", str(int(self.rep.value)),
             "--ncores", str(int(self.ncores.value)),
-            "--out", self.out.value,
+            "--out", out,
             "--n-term-exclude", n_term,
             "--kint-reference", s.kint_reference,
         ]
+        if run_dir:
+            args += ["--base", run_dir]
         if self.pfact_on.value and self.pfact.value:
-            args += ["--pfact", self.pfact.value]
+            args += ["--pfact", ab(self.pfact.value)]
             if self.perturb_on.value:
                 args += ["--perturb-std", str(float(self.perturb_std.value)),
                          "--perturb-dist", self.perturb_dist.value]
         if self.rand_on.value:
             args += ["--rand", str(int(self.rand.value))]
         if self.weights_on.value and self.weights.value:
-            args += ["--weights", self.weights.value]
+            args += ["--weights", ab(self.weights.value)]
         if self.excluded:
             args += ["--exclude", ",".join(str(i) for i in self.excluded)]
         args += ["--method", self.method.value, "--tol", f"{float(self.tol.value):.1e}"]
@@ -1010,7 +1084,7 @@ class FitPage:
                 "--tau-upper", f"{float(self.tau_hi.value) / 60.0:.6f}",
             ]
             if maxd_path:
-                args += ["--maxd", maxd_path]
+                args += ["--maxd", ab(maxd_path)]
             if joint_drop_last:
                 args.append("--bx-joint-drop-last")
         return args
@@ -1029,22 +1103,60 @@ class FitPage:
     async def primary_action(self):
         await self._run()
 
+    def _new_run_dir(self, prefix: str) -> str:
+        """results/<prefix>, or <prefix>_2, _3… when that folder already holds files."""
+        root = os.path.abspath(self.app.settings.results_dir)
+        base = os.path.join(root, prefix)
+        cand, n = base, 1
+        while os.path.isdir(cand) and os.listdir(cand):
+            n += 1
+            cand = f"{base}_{n}"
+        os.makedirs(cand, exist_ok=True)
+        return cand
+
     async def _run(self, e=None):
         try:
-            args = self.build_args()
+            self.build_args()   # validate the form before creating a folder
         except ValueError as exc:
             await self.app.alert("Input error", str(exc), "warn")
             return
-        if self.mode.value == "dynamx" and self.norm.value == "3" and not self.bx_on.value:
-            ok = await self.app.confirm(
-                "Raw-Da input without back-exchange correction",
-                "exPfact.py refuses normalization 3 (raw Da) unless back-exchange correction is enabled, so "
-                "this run will stop with an error. Run anyway?", yes="Run anyway")
-            if not ok:
-                return
-        self.app.run_script("exPfact.py", args, progress=self._progress_watcher(time.time()))
+        if self.ds is None:
+            await self.app.alert("Data not loaded",
+                                 "The input data could not be loaded (see the overview on the right). "
+                                 "Fix the inputs before running.", "warn")
+            return
+        if self.ds.issues:
+            await self.app.alert("Cannot fit these inputs", "\n".join(self.ds.issues), "warn")
+            return
+        if self.app.runner.busy:
+            self.app.toast("Another process is already running.", "warn")
+            return
+        out = self.out.value.strip()
+        run_dir = self._new_run_dir(out)
+        args = self.build_args(run_dir)
+        for cb in self.run_listeners:
+            cb(run_dir, out)
+        self.app.console.write(f"Run folder: {run_dir}", "info")
+        anneal = bool(self.anneal_on.value and self.anneal_path)
+        n_rep = int(self.rep.value)
+        self.app.run_script("exPfact.py", args, cwd=run_dir,
+                            progress=self._progress_watcher(time.time(), run_dir),
+                            on_finish=lambda r: self._fit_finished(r, run_dir, out, anneal, n_rep))
 
-    def _progress_watcher(self, start: float):
+    async def _fit_finished(self, result, run_dir: str, prefix: str, anneal: bool, n_rep: int):
+        """A plain fit builds its ensemble files at once, so DIVE can open the folder.
+        (Annealing builds them per stage itself.)"""
+        if not result.ok or anneal:
+            return
+        self.app.console.write("Building the replicate ensemble (descriptive_statistics.py, all replicates)…",
+                               "info")
+        self.app.run_script("descriptive_statistics.py", ["--res", prefix, "--top", "100"], cwd=run_dir,
+                            on_finish=lambda r: self.app.console.write(
+                                f"Ensemble ready: open {run_dir} in DIVE." if r.ok
+                                else "Could not build the ensemble; run Utilities → Statistics on the run "
+                                     "folder.", "ok" if r.ok else "err"))
+
+    def _progress_watcher(self, start: float, run_dir: str):
         """What to count while this fit runs: annealing stages, or the replicates of a plain fit."""
         from services.progress import AnnealWatcher, FitWatcher
         out = self.out.value.strip()
@@ -1052,5 +1164,5 @@ class FitPage:
             return None
         cores = int(self.ncores.value)
         if self.anneal_on.value and self.anneal_path:
-            return AnnealWatcher.from_config(self.anneal_path, start, out, cores)
-        return FitWatcher(self.app.settings.results_dir, out, int(self.rep.value), start, cores)
+            return AnnealWatcher.from_config(self.anneal_path, start, out, cores, base_dir=run_dir)
+        return FitWatcher(run_dir, out, int(self.rep.value), start, cores)

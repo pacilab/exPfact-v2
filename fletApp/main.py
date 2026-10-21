@@ -8,13 +8,19 @@ LICENSE file at the project root for the full license text.
 
 Description:
     Modern, landscape desktop front-end for the ExPfact suite built with
-    Flet. It is independent of the PyQt GUI in guiApp/ (which it leaves
-    untouched) but shares config/settings.json and drives the same
-    python/ scripts with the same command-line arguments.
+    Flet. It keeps its settings in config/settings.json and drives the
+    python/ scripts with the same command-line arguments a shell user
+    would pass.
 
 Usage:
-    python fletApp/main.py            # desktop window
-    python fletApp/main.py --web      # serve in the browser instead
+    python fletApp/main.py                                # desktop window
+    python fletApp/main.py --web --allow-unsafe-web       # development only
+
+    --web serves the app to a browser on 127.0.0.1 only. It is a development
+    aid, not a deployment: there is no authentication, the file pickers do
+    not return server paths, and every browser session shares one working
+    directory and can read files and run scripts as the user running it.
+    It therefore refuses to start without --allow-unsafe-web.
 """
 
 import os
@@ -42,6 +48,7 @@ def _pages(app):
     fit = FitPage(app)
     utilities = UtilitiesPage(app)
     fit.prefix_listeners.append(utilities.set_results_prefix)
+    fit.run_listeners.append(utilities.set_run_folder)
     return [fit, MD2PfactPage(app), Pfact2DpredPage(app), IsotopesPage(app), DivePage(app), utilities,
             SettingsPage(app)]
 
@@ -53,5 +60,12 @@ async def main(page: ft.Page):
 
 if __name__ == "__main__":
     web = "--web" in sys.argv
-    ft.run(main, view=ft.AppView.WEB_BROWSER if web else ft.AppView.FLET_APP,
-           assets_dir=os.path.join(APP_DIR, "assets"))
+    if web and "--allow-unsafe-web" not in sys.argv:
+        sys.exit("--web is a development mode with no authentication: any browser session can read "
+                 "files and run scripts as you. Add --allow-unsafe-web to start it anyway "
+                 "(it listens on 127.0.0.1 only).")
+    if web:
+        ft.run(main, view=ft.AppView.WEB_BROWSER, host="127.0.0.1",
+               assets_dir=os.path.join(APP_DIR, "assets"))
+    else:
+        ft.run(main, view=ft.AppView.FLET_APP, assets_dir=os.path.join(APP_DIR, "assets"))

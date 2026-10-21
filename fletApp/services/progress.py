@@ -146,11 +146,13 @@ class AnnealWatcher:
         self.total = sum(self.stage_reps)
 
     @classmethod
-    def from_config(cls, config_path: str, start: float, prefix: str, cores: int = 1) -> Optional["AnnealWatcher"]:
+    def from_config(cls, config_path: str, start: float, prefix: str, cores: int = 1,
+                    base_dir: Optional[str] = None) -> Optional["AnnealWatcher"]:
+        """*base_dir*, when given, overrides the config's base_dir (exPfact.py --base does the same)."""
         try:
             with open(config_path, encoding="utf-8") as fh:
                 cfg = json.load(fh)
-            return cls(cfg["base_dir"], cfg["stages"], start, prefix, cores)
+            return cls(base_dir or cfg["base_dir"], cfg["stages"], start, prefix, cores)
         except (OSError, KeyError, ValueError, TypeError):
             return None
 

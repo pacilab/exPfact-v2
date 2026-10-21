@@ -54,7 +54,8 @@ class MD2PfactPage:
                                                   ft.Row([self.step.control, self.out.control])],
                     subtitle="ln P = β_c·N_c + β_h·N_h, averaged over frames"),
             about_card("Notes", ["Heavy contacts N_c and hydrogen bonds N_h are counted per residue on every "
-                                 "'step'-th frame.", "Results are written to <prefix>.pfact in the results folder."]),
+                                 "'step'-th frame.", "Results are written to <prefix>.pfact and <prefix>.seq in the results folder (one pair per "
+                                 "chain, <prefix>_<chain>.*, for multi-chain systems), ready for Pfact → Dpred."]),
         ]
         side = [
             section("⟨ln P⟩ profile", ft.Icons.SHOW_CHART, [
@@ -110,9 +111,13 @@ class MD2PfactPage:
             return
         i = int(round(self.res_slider.value)) - 1
         res = np.asarray(self.data["residues"])
+        chains = self.data.get("chains") or [""] * len(res)
         if 0 <= i < len(res):
-            self.res_info.value = (f"Residue {int(res[i]) + 1}:  ⟨ln P⟩ = {self.data['p_avg'][i]:.3f}  ±  "
-                                   f"{self.data['p_std'][i]:.3f}")
+            name = f"{chains[i]}:{int(res[i])}" if chains[i] else f"{int(res[i])}"
+            v = self.data["p_avg"][i]
+            value = ("non-exchangeable (proline or chain start)" if v is not None and v < 0
+                     else f"⟨ln P⟩ = {v:.3f}  ±  {self.data['p_std'][i]:.3f}")
+            self.res_info.value = f"Residue {name}:  {value}"
             self.res_info.update()
 
     async def on_theme_changed(self):

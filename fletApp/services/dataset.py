@@ -38,6 +38,11 @@ class Dataset:
     csv_format: Optional[str] = None  # "cluster" / "state" for DynamX
     n_states: int = 0
     notes: List[str] = field(default_factory=list)
+    issues: List[str] = field(default_factory=list)   # problems that block a fit
+
+    @property
+    def is_fit_ready(self) -> bool:
+        return not self.issues
 
     @property
     def n_peptides(self) -> int:
@@ -83,13 +88,18 @@ class Summary:
 
 def detect_csv_format(csv_path: str) -> str:
     """'cluster' (Center/z columns) or 'state' (Uptake column) DynamX CSV."""
-    import pandas as pd
-    cols = set(pd.read_csv(csv_path, nrows=0).columns)
-    if {"Center", "z"} <= cols:
-        return "cluster"
-    if "Uptake" in cols:
-        return "state"
-    raise ValueError("Not a DynamX CSV: expected Center/z (cluster) or Uptake (state) columns.")
+    from read import detect_dynamix_format
+    return detect_dynamix_format(csv_path)
+
+
+def _check(ds: "Dataset") -> "Dataset":
+    """Run the same content checks exPfact.py runs, recording blockers and warnings."""
+    from validation import InputError, validate_dataset
+    try:
+        ds.notes.extend(validate_dataset(ds.dexp, ds.times, ds.assignments, ds.sequence))
+    except InputError as exc:
+        ds.issues.append(str(exc))
+    return ds
 
 
 def read_sequence(path: str) -> Optional[str]:
@@ -110,11 +120,16 @@ def load_dexp(dexp_path: str, ass_path: str, seq_path: str = "") -> Dataset:
         )
     finite = dexp[np.isfinite(dexp)]
     unit = "fraction" if finite.size and finite.max() <= 1.0 + 1e-9 else "Da"
-    return Dataset(
+    notes = []
+    if unit == "fraction":
+        notes.append("Every uptake value is at most 1, so this looks like fractional (0–1) uptake. "
+                     "The uptake scale is set to 'Fraction', so the fit rescales it to Da by each "
+                     "peptide's amide count; switch it to 'Da' if these are really daltons.")
+    return _check(Dataset(
         dexp=dexp, times=times, assignments=ass, sequence=read_sequence(seq_path),
         source="dexp", source_label=os.path.basename(dexp_path),
-        time_unit="file units", uptake_unit=unit,
-    )
+        time_unit="hr", uptake_unit=unit, notes=notes,
+    ))
 
 
 def load_dynamx(csv_path: str, state: str, norm_method: str, d2o_perc: Optional[float],
@@ -125,18 +140,15 @@ def load_dynamx(csv_path: str, state: str, norm_method: str, d2o_perc: Optional[
     reader = read_dynamix if fmt == "cluster" else read_dynamix_state
     dexp, times, ass, _ = reader(csv_path, state, norm_method, d2o_perc, input_time_unit, "hr")
     notes = []
-    if fmt == "state":
-        notes.append("This is a DynamX state-format file. exPfact.py reads cluster-format "
-                     "CSVs; convert it first or fit from a cluster export.")
     if norm_method == "2":
         notes.append("Normalization 2 uses the last timepoint as the fully deuterated "
                      "reference, so it is not shown as a labeling time.")
-    return Dataset(
+    return _check(Dataset(
         dexp=dexp, times=times, assignments=ass, sequence=read_sequence(seq_path),
         source="dynamx", source_label=os.path.basename(csv_path),
         time_unit="hr", uptake_unit="Da" if norm_method == "3" else "fraction",
         state=state, csv_format=fmt, n_states=len(states), notes=notes,
-    )
+    ))
 
 
 # ── summary ─────────────────────────────────────────────────────────────────

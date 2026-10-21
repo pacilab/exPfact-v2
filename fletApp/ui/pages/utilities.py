@@ -29,9 +29,6 @@ from ui.widgets import (Check, Choice, FileField, NumberField, Select, TextInput
 PH_TIP = ("Used as-is — no D2O/pD correction is applied internally. If your pH-meter reading needs "
           "correction (e.g. pD = pH_read + 0.4), apply it before entering this value.")
 UNITS = [("sec", "sec"), ("min", "min"), ("hr", "hr")]
-RAW_DA_WARNING = ("You have selected 'No Normalization'.\n\nOutput values will be raw uptake in Daltons "
-                  "(not 0-1 scale).\nThese values are NOT compatible with exPfact fitting.\n\n"
-                  "Do you want to continue?")
 
 
 class _View:
@@ -43,10 +40,11 @@ class _View:
         return ft.Row([left, ft.VerticalDivider(width=1, color=C.OUTLINE_VARIANT), right], expand=True, spacing=0,
                       vertical_alignment=ft.CrossAxisAlignment.START)
 
-    def launch(self, script, args):
+    def launch(self, script, args, cwd=None):
         self.outputs.start()
-        self.app.run_script(script, args,
-                            on_finish=lambda r: self.outputs.finish(r, [self.app.settings.results_dir]))
+        folder = cwd or self.app.settings.results_dir
+        self.app.run_script(script, args, cwd=folder,
+                            on_finish=lambda r: self.outputs.finish(r, [folder]))
 
 
 # ── DynamX conversions ─────────────────────────────────────────────────────
@@ -97,9 +95,6 @@ class DynamXView(_View):
         if k == "c2s":
             return self.launch("cluster_to_state.py", [self.csv.value, "--input_time_unit", self.in_unit.value,
                                                        "--output_time_unit", self.out_unit.value])
-        if self.norm.value == "3":
-            if not await self.app.confirm("No normalization", RAW_DA_WARNING, yes="Continue"):
-                return
         args = [self.csv.value, "--norm_method", self.norm.value]
         if self.norm.value == "1":
             try:
@@ -118,7 +113,8 @@ class CVView(_View):
         self.mode = Choice([("dynamx", "DynamX CSV"), ("legacy", "Legacy .dexp + .ass")], "dynamx",
                            label_text="Input mode", on_change=self._mode)
         self.csv = FileField(app, "DynamX CSV  (--dynamix)", exts=["csv"], on_change=self._csv)
-        self.fmt = Select("Format  (--dynamix_format)", [("cluster", "Cluster"), ("state", "State")], "cluster",
+        self.fmt = Select("Format  (--dynamix_format)", [("auto", "Detect"), ("cluster", "Cluster"),
+                                                          ("state", "State")], "auto",
                           width=180, tooltip="Cluster: raw per-charge-state data (Center/z/MHP columns).\n"
                                              "State: already-aggregated data with a plain Uptake column.")
         self.state = Select("Experimental state  (--state)", [], expand=True)
@@ -133,18 +129,28 @@ class CVView(_View):
                               ft.Row([self.norm.control, self.d2o.control]), self.unit.control], spacing=12)
         self.dexp = FileField(app, "Dexp file  (--dexp)", exts=["dexp", "Dexp", "txt"])
         self.ass = FileField(app, "Assignments file  (--ass)", exts=["ass", "list", "txt"])
-        self.legacy = ft.Column([self.dexp.control, self.ass.control], spacing=12, visible=False)
+        self.dexp_scale = Select("Uptake scale of the .dexp  (--dexp-scale)",
+                                 [("Da", "Absolute uptake (Da)"), ("fraction", "Fraction 0–1")], "Da", expand=True)
+        self.legacy = ft.Column([self.dexp.control, self.ass.control, self.dexp_scale.control], spacing=12,
+                                visible=False)
         self.seq = FileField(app, "Sequence file  (--seq)", exts=["seq", "txt"])
         self.temp = NumberField("Temperature  (--temp)", 300.0, min_value=0, max_value=500, suffix="K", expand=True)
         self.ph = NumberField("pH  (--pH)", 7.0, min_value=0, max_value=14, expand=True, tooltip=PH_TIP)
+        self.nterm = Choice([("1", "Exclude 1st residue"), ("2", "Exclude 1st + 2nd")], "1",
+                            label_text="N-terminal exclusion  (--n-term-exclude)")
+        self.cv_out = TextInput("Output prefix  (--out)", "CV", expand=True,
+                                tooltip="Results are written to <prefix>_CVtest.res")
         self.outputs = OutputsPanel(app, "Cross-validation curves appear here after a run.")
         self.run_btn = run_button("Run cross validation", self.run)
         self.control = self.layout([
             section("Data", ft.Icons.UPLOAD_FILE_OUTLINED, [self.mode.control, self.dyn, self.legacy,
                                                              self.seq.control]),
-            section("Conditions", ft.Icons.SCIENCE_OUTLINED, [ft.Row([self.temp.control, self.ph.control])]),
+            section("Conditions", ft.Icons.SCIENCE_OUTLINED, [ft.Row([self.temp.control, self.ph.control]),
+                                                               self.nterm.control, self.cv_out.control],
+                    subtitle="Use the same settings as the fit; the kint reference comes from Settings"),
         ], [self.outputs.control, about_card("Cross validation", [
-            "Scans the harmonic penalty and scores each value on held-out data, to choose --harm."])])
+            "Scans the harmonic penalty and scores each value on held-out data, to choose --harm.",
+            "15 penalties × one fit per time point, run one after another: expect this to take a while."])])
 
     def _mode(self, v):
         set_visible(v == "dynamx", self.dyn)
@@ -174,8 +180,10 @@ class CVView(_View):
             else:
                 if not self.dexp.value or not self.ass.value:
                     return await self.app.alert("Input error", "Dexp and Assignments files are required.", "warn")
-                args = ["--dexp", self.dexp.value, "--ass", self.ass.value]
-            args += ["--seq", self.seq.value, "--temp", str(float(self.temp.value)), "--pH", str(float(self.ph.value))]
+                args = ["--dexp", self.dexp.value, "--ass", self.ass.value, "--dexp-scale", self.dexp_scale.value]
+            args += ["--seq", self.seq.value, "--temp", str(float(self.temp.value)), "--pH", str(float(self.ph.value)),
+                     "--kint-reference", self.app.settings.kint_reference, "--n-term-exclude", self.nterm.value,
+                     "--out", (self.cv_out.value or "CV").strip()]
         except ValueError as exc:
             return await self.app.alert("Input error", str(exc), "warn")
         self.launch("cross_validation.py", args)
@@ -186,6 +194,8 @@ class CVView(_View):
 class StatsView(_View):
     def __init__(self, app):
         self.app = app
+        self.folder = FileField(app, "Run folder", mode="dir", value=app.settings.results_dir,
+                                tooltip="Folder holding the replicate files; set to the last Fit run's folder")
         self.res = TextInput("Results prefix  (--res)", "expfact_out", expand=True,
                              tooltip="Kept in sync with the output prefix on the Fit page")
         self.top = NumberField("Top % of solutions  (--top)", 50, integer=True, min_value=1, max_value=100,
@@ -193,16 +203,24 @@ class StatsView(_View):
         self.outputs = OutputsPanel(app, "Summary statistics of the replicate runs appear here.")
         self.run_btn = run_button("Calculate statistics", self.run)
         self.control = self.layout([
-            section("Replicate runs", ft.Icons.QUERY_STATS, [ft.Row([self.res.control]), self.top.control],
-                    subtitle="Prefix is synced from the Fit page"),
+            section("Replicate runs", ft.Icons.QUERY_STATS,
+                    [self.folder.control, ft.Row([self.res.control]), self.top.control],
+                    subtitle="Folder and prefix are synced from the Fit page. A Fit run with several "
+                             "replicates already runs this step itself (all replicates)."),
         ], [self.outputs.control])
 
     async def run(self, e=None):
+        if not (self.res.value or "").strip():
+            return await self.app.alert("Input error", "A results prefix is required: an empty prefix "
+                                        "would match every run in the folder.", "warn")
+        folder = self.folder.value or self.app.settings.results_dir
+        if not os.path.isdir(folder):
+            return await self.app.alert("Folder not found", f"Run folder not found:\n{folder}", "warn")
         try:
-            args = ["--res", self.res.value, "--top", str(int(self.top.value))]
+            args = ["--res", self.res.value.strip(), "--top", str(int(self.top.value))]
         except ValueError as exc:
             return await self.app.alert("Input error", str(exc), "warn")
-        self.launch("descriptive_statistics.py", args)
+        self.launch("descriptive_statistics.py", args, cwd=folder)
 
 
 # ── Clustering (R) ─────────────────────────────────────────────────────────
@@ -311,7 +329,7 @@ class HXMSView(_View):
         self.coverage = NumberField("Coverage threshold", 0.0, min_value=0, max_value=1, width=180,
                                     tooltip="Minimum fraction of peptide columns present to keep a time row "
                                             "(0 = no filtering)")
-        self.norm = Select("Normalization method", ["theoretical", "empirical", "none"], "theoretical", expand=True,
+        self.norm = Select("Normalization method", ["none", "theoretical", "empirical"], "none", expand=True,
                            tooltip="theoretical: absolute / n_exchangeable\nempirical: absolute / max uptake at "
                                    "final timepoint\nnone: raw absolute deuteron uptake (Da)")
         self.h2e = ft.Column([self.hxms.control, self.prefix.control,
@@ -326,11 +344,16 @@ class HXMSView(_View):
         self.env.disabled = True
         self.inf = TextInput("Inf token", "inf", width=140)
         self.tfmt = Select("Time format", ["sci", "fixed"], "sci", width=150)
+        self.e2h_norm = Select("Uptake scale of the .dexp", [("none", "Absolute Da (ExPfact 2)"),
+                                                            ("theoretical", "Fraction 0–1 (legacy)")], "none",
+                               expand=True, tooltip="ExPfact 2 .dexp and .Dpred files are absolute Da. Choose "
+                                                    "the fraction option only for legacy 0–1 files; they are "
+                                                    "multiplied by each peptide's exchangeable-amide count.")
         self.out = FileField(app, "Output file (.hxms)", mode="save", exts=["hxms"],
                              hint_text="Leave blank to auto-generate from the .ass name")
         self.e2h = ft.Column([self.ass.control, self.dexp.control, self.seq.control, self.meta.control,
                               self.env_on.control, self.env.control, ft.Row([self.inf.control, self.tfmt.control]),
-                              self.out.control], spacing=12, visible=False)
+                              self.e2h_norm.control, self.out.control], spacing=12, visible=False)
         self.outputs = OutputsPanel(app, "Converted files appear here.")
         self.run_btn = run_button("Convert", self.run, icon=ft.Icons.SWAP_HORIZ)
         self.control = self.layout([
@@ -357,7 +380,8 @@ class HXMSView(_View):
                     "--meta", self.meta.value]
             if self.env_on.value and self.env.value and os.path.exists(self.env.value):
                 args += ["--envelope", self.env.value]
-            args += ["--inf-token", self.inf.value, "--time-format", self.tfmt.value]
+            args += ["--inf-token", self.inf.value, "--time-format", self.tfmt.value,
+                     "--norm-method", self.e2h_norm.value]
             if self.out.value:
                 args += ["-o", self.out.value]
             return self.launch("ExPfact_to_HXMS.py", args)
@@ -409,6 +433,12 @@ class UtilitiesPage:
 
     def set_results_prefix(self, prefix: str):
         self.views["stats"].res.value = prefix
+
+    def set_run_folder(self, folder: str, prefix: str):
+        """Point the statistics view at the folder and prefix of the last Fit run."""
+        stats = self.views["stats"]
+        stats.folder.value = folder
+        stats.res.value = prefix
 
     async def primary_action(self):
         await self.views[self.switch.value].run()
