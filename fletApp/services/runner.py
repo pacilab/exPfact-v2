@@ -13,11 +13,19 @@ Description:
     callback, and a JSON object printed by the script (e.g. MD2Pfact.py
     --json-output) is parsed out of the buffered
     output at the end, exactly like the PyQt GUI.
+
+    Each script starts in its own process group (a new session on POSIX, a
+    new process group on Windows), so Stop ends the whole tree: the script,
+    its multiprocessing workers, and the per-stage exPfact.py processes an
+    annealing run starts. SIGTERM goes first; whatever is still alive after
+    a grace period gets SIGKILL.
 """
 
 import asyncio
 import json
 import os
+import signal
+import subprocess
 import sys
 import time
 from dataclasses import dataclass, field
@@ -47,6 +55,9 @@ class Job:
 
 
 LineCallback = Callable[[str, str], None]          # (text, kind) kind: out|cmd|err|info|ok
+KILL_GRACE_S = 5.0          # SIGTERM -> SIGKILL escalation delay
+MAX_BUFFER_LINES = 20000    # output kept for the end-of-run JSON scan
+MAX_LINE_BYTES = 1 << 20    # longer lines are split rather than failing the reader
 FinishCallback = Callable[[JobResult], Awaitable[None] | None]
 
 
@@ -75,9 +86,11 @@ def _is_json_line(line: str) -> bool:
 class ScriptRunner:
     """Single-slot runner; `busy` is True while a script is running."""
 
-    def __init__(self, on_line: LineCallback, on_state: Callable[[], None]):
+    def __init__(self, on_line: LineCallback, on_state: Callable[[], None],
+                 log_dir: Optional[str] = None):
         self.on_line = on_line
         self.on_state = on_state
+        self.log_dir = log_dir     # passed to scripts as EXPFACT_LOG_DIR
         self.job: Optional[Job] = None
 
     @property
@@ -101,6 +114,10 @@ class ScriptRunner:
         env.pop("PYTHONPATH", None)
         env.pop("PYTHONHOME", None)
         env["PYTHONUNBUFFERED"] = "1"
+        # scripts log to the Settings logs folder, tagged with this run's id
+        if self.log_dir:
+            env["EXPFACT_LOG_DIR"] = self.log_dir
+        env["EXPFACT_RUN_ID"] = f"{os.path.splitext(script)[0]}-{time.strftime('%Y%m%dT%H%M%S')}"
         os.makedirs(cwd, exist_ok=True)
 
         self.job = Job(script, list(args))
@@ -111,20 +128,29 @@ class ScriptRunner:
         buffer: List[str] = []
         exit_code: Optional[int] = None
         try:
+            group = ({"start_new_session": True} if os.name == "posix"
+                     else {"creationflags": subprocess.CREATE_NEW_PROCESS_GROUP})
             proc = await asyncio.create_subprocess_exec(
                 sys.executable, full, *args,
                 cwd=cwd, env=env,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.STDOUT,
+                limit=MAX_LINE_BYTES,
+                **group,
             )
             self.job.process = proc
             assert proc.stdout is not None
             while True:
-                raw = await proc.stdout.readline()
+                try:
+                    raw = await proc.stdout.readline()
+                except ValueError:   # a single line longer than the limit: take what is buffered
+                    raw = await proc.stdout.read(MAX_LINE_BYTES)
                 if not raw:
                     break
                 line = raw.decode(errors="ignore").rstrip("\n")
                 buffer.append(line)
+                if len(buffer) > MAX_BUFFER_LINES:
+                    del buffer[: len(buffer) - MAX_BUFFER_LINES]
                 if line.strip() and not _is_json_line(line):
                     kind = "err" if _looks_like_error(line) else "out"
                     self.on_line(line, kind)
@@ -161,9 +187,39 @@ class ScriptRunner:
         return result
 
     def stop(self) -> None:
+        """Terminate the running script and everything it started; escalate to a kill."""
         if self.job and self.job.process and self.job.process.returncode is None:
             self.job.cancelled = True
-            self.job.process.terminate()
+            pid = self.job.process.pid
+            _signal_tree(pid, force=False)
+            try:
+                asyncio.get_running_loop().call_later(KILL_GRACE_S, _signal_tree, pid, True)
+            except RuntimeError:     # no loop (shutdown): kill at once
+                _signal_tree(pid, force=True)
+
+    async def stop_and_wait(self, timeout: float = KILL_GRACE_S + 2.0) -> None:
+        """Stop and wait until the process tree is gone (used before the window closes)."""
+        job = self.job
+        if not (job and job.process and job.process.returncode is None):
+            return
+        self.stop()
+        try:
+            await asyncio.wait_for(job.process.wait(), timeout)
+        except asyncio.TimeoutError:
+            _signal_tree(job.process.pid, force=True)
+        _signal_tree(job.process.pid, force=True)   # stragglers in the group
+
+
+def _signal_tree(pid: int, force: bool) -> None:
+    """SIGTERM (or SIGKILL when *force*) the process group led by *pid*."""
+    try:
+        if os.name == "posix":
+            os.killpg(pid, signal.SIGKILL if force else signal.SIGTERM)
+        else:
+            subprocess.run(["taskkill", "/PID", str(pid), "/T"] + (["/F"] if force else []),
+                           capture_output=True, timeout=10)
+    except (ProcessLookupError, PermissionError, OSError, subprocess.SubprocessError):
+        pass
 
 
 def _quote(arg: str) -> str:

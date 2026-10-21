@@ -69,6 +69,8 @@ class Console:
     def write(self, text: str, kind: str = "out") -> None:
         for line in str(text).splitlines() or [""]:
             self._pending.append((line, kind))
+        if len(self._pending) > MAX_LINES:     # a burst larger than the view keeps only its tail
+            del self._pending[: len(self._pending) - MAX_LINES]
         if not self._flush_scheduled:
             self._flush_scheduled = True
             self.app.page.run_task(self._flush_later)
