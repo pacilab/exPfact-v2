@@ -33,7 +33,7 @@ import numpy as np
 
 from . import recompute as rc
 from .cache import LRUCache
-from .loaders import RunBundle, read_two_column
+from .loaders import RunBundle
 from .units import NON_EXCHANGEABLE
 
 #: Relative disagreement between the recomputed and the recorded optimiser
@@ -299,12 +299,6 @@ def _load_replicates(bundle: RunBundle) -> ReplicateSet:
     )
     _CACHE[key] = (sig, result)
     return result
-
-
-def replicate_tau(bundle: RunBundle, stem: str) -> np.ndarray | None:
-    """A replicate's own fitted τ (joint back-exchange mode), if it wrote one."""
-    path = bundle.path / f"{stem}.tau"
-    return read_two_column(path) if path.is_file() else None
 
 
 def free_residues(bundle: RunBundle, lnp: np.ndarray) -> np.ndarray:

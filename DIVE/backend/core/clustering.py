@@ -162,8 +162,9 @@ def run_clustering(a, *, min_cluster_size_: int | None = None, pca_variance: flo
 def _run_clustering(a, *, min_cluster_size_, pca_variance, n_boot, embedding, progress) -> dict[str, Any]:
     key = (str(a.bundle.path), id(a.reps), a.runs, round(a.keep_p, 6), min_cluster_size_, pca_variance, n_boot,
            embedding)
-    if key in _CACHE:
-        return _CACHE[key]
+    cached = _CACHE.get(key)   # one locked lookup: an entry can be evicted between two
+    if cached is not None:
+        return cached
 
     reps = a.reps
     stems = [reps.stems[i] for i in a.basis]

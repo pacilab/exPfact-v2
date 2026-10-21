@@ -311,8 +311,9 @@ def analyse(bundle: RunBundle, keep_p: float = KEEP_P, n_boot: int = N_BOOT,
 def _analyse(bundle: RunBundle, keep_p: float, n_boot: int, runs: str) -> Analysis:
     reps = load_replicates(bundle)
     key = (str(bundle.path), id(reps), round(keep_p, 6), n_boot, runs)
-    if key in _CACHE:
-        return _CACHE[key]
+    cached = _CACHE.get(key)   # one locked lookup: an entry can be evicted between two
+    if cached is not None:
+        return cached
 
     x = reps.lnp
     lb, ub = reps.lower_bound, reps.upper_bound

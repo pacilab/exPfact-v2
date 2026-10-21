@@ -509,14 +509,6 @@ class RunBundle:
         return bool(self.settings.get("bx_correct")) and \
             (self.settings.get("bx_mode") or "").lower() == "joint"
 
-    def tau_for(self, stem: str | None) -> np.ndarray | None:
-        """The tau belonging to replicate *stem* (its own .tau in joint mode), else the run's."""
-        if stem:
-            own = self.path / f"{stem}.tau"
-            if own.is_file():
-                return read_two_column(own)
-        return self.tau_hr
-
 
 def _fit_rescaled_by_nj(run_dir: Path) -> bool:
     """Whether the fit rescaled a fraction to daltons by N_j: from <prefix>_run.json
@@ -629,8 +621,9 @@ def _load_run(run_dir: Path, use_cache: bool) -> RunBundle:
 
     key = str(run_dir)
     sig = _signature(run_dir)
-    if use_cache and key in _CACHE and _CACHE[key][0] == sig:
-        return _CACHE[key][1]
+    cached = _CACHE.get(key) if use_cache else None   # one locked lookup (entries can be evicted)
+    if cached is not None and cached[0] == sig:
+        return cached[1]
 
     warnings: list[str] = []
 
