@@ -8,13 +8,14 @@ LICENSE file at the project root for the full license text.
 Description:
     Processes a DynamX state-format CSV file (already-aggregated,
     mean-uptake data) and generates the peptide assignment (.ass) and
-    normalized fractional uptake (.dexp) files needed by exPfact, for
+    uptake (.dexp) files needed by exPfact, for
     every state found in the input file.
 
     Normalization options:
       1. Theoretical maximum uptake (MaxUptake column)
       2. Empirical maximum (highest observed uptake per peptide)
-      3. No normalization (raw uptake in Daltons; not exPfact-compatible)
+      3. No normalization (raw uptake in Daltons, the scale ExPfact 2 fits;
+         1 and 2 give 0-1 fractions: fit those with --dexp-scale fraction)
 
 Inputs:
     input_file (positional): DynamX state CSV export, with columns
@@ -102,11 +103,9 @@ def convert_state_to_expfact(input_file, norm_method, d2o_perc=None,
     print(f"  Output (.dexp file): {output_time_unit}\n")
 
     if norm_method == "3":
-        print("="*60)
-        print("WARNING: No normalization selected.")
-        print("Output values are raw uptake in Daltons.")
-        print("These values are NOT compatible with exPfact fitting.")
-        print("="*60 + "\n")
+        print("No normalization: output values are raw uptake in Daltons, the scale")
+        print("ExPfact 2 fits natively. Enable back-exchange correction in the fit if you")
+        print("want quench/LC label loss corrected.\n")
 
     # 2. Extract states and times
     states = sorted(df['State'].dropna().unique())
