@@ -60,7 +60,7 @@ from read import (
     fill_dexp_kinetic_1phase,
 )
 from write import write_diff, write_dpred, write_pfact, write_fitting_settings, write_tau, write_bx_pct
-from validation import validate_dataset
+from validation import validate_dataset, validate_pfacts
 from logger import log
 
 
@@ -314,6 +314,7 @@ def run(base_dir, dexp, assignments, pfact, random_steps, time_points,
 
 def main(argv):
     log.info("Running exPfact.py")
+    _MANIFEST["path"] = None
     parser = argparse.ArgumentParser()
     parser.add_argument("--base")
     parser.add_argument("--dexp")
@@ -614,6 +615,8 @@ def main(argv):
     if config.get("interpolate", False) and config.get("kinetic_fill", False):
         raise ValueError("Please choose only one missing-data fill method: --interpolate OR --kinetic-fill")
 
+    _dexp_copies = []   # (path, matrix, peptide rows, format, label), written below
+
     # Apply kinetic fit fill (1-phase) to fill NaN values if requested
     if config.get("kinetic_fill", False) and config.get("dexp") is not None:
         log.info("Applying 1-phase kinetic fit to fill missing dexp values")
@@ -647,10 +650,8 @@ def main(argv):
             kint=_kint_arr,
             assignments=_assignments_arr,
         )
-        kinfit_file = f"{config['output']}_kinfit.dexp"
-        kinfit_output = np.vstack([config["times"], config["dexp"]])
-        np.savetxt(kinfit_file, kinfit_output.T, fmt='%.6f')
-        log.info(f"Kinetic-fit dexp saved to {kinfit_file}")
+        _dexp_copies.append((f"{config['output']}_kinfit.dexp", np.array(config["dexp"], dtype=float),
+                             "all", "%.6f", "Kinetic-fit dexp"))
 
     # Apply PCHIP interpolation to fill NaN values if requested
     if config.get("interpolate", False) and config.get("dexp") is not None:
@@ -658,11 +659,9 @@ def main(argv):
         config["dexp"], config["interp_mask"] = interpolate_dexp(
             config["dexp"], config["times"]
         )
-        # Save the interpolated dexp so the user can inspect or reuse it
-        interp_dexp_file = f"{config['output']}_interpolated.dexp"
-        interp_output = np.vstack([config["times"], config["dexp"]])
-        np.savetxt(interp_dexp_file, interp_output.T, fmt='%.6f')
-        log.info(f"Interpolated dexp saved to {interp_dexp_file}")
+        # Saved (in Da) once the uptake scale is known, so the user can inspect or reuse it
+        _dexp_copies.append((f"{config['output']}_interpolated.dexp", np.array(config["dexp"], dtype=float),
+                             "all", "%.6f", "Interpolated dexp"))
 
     if config.get("assignments") is None:
         raise ValueError("No peptide assignments: supply --ass (or --dynamix).")
@@ -675,8 +674,13 @@ def main(argv):
         config.get("temperature"), config.get("pH"),
     ):
         log.warning(_w)
+    if config.get("pfact"):
+        # the initial profile goes straight into the optimizer: refuse nan/inf or a wrong length
+        _n_res = (config["resn"] - config["res1"] + 1) if config.get("resn") and config.get("res1") else None
+        validate_pfacts(read_pfact(config["pfact"]), _n_res)
 
     # Apply peptide exclusion filter if specified
+    _all_assignments = assignments
     excluded_peptides = []
     if config.get("exclude"):
         try:
@@ -700,12 +704,10 @@ def main(argv):
             log.info(f"Excluded {len(excluded_peptides)} peptides: {excluded_peptides}")
             log.info(f"Peptides remaining: {len(assignments)} (was {original_count})")
 
-            # Save filtered dexp and assignments to disk
+            # Save filtered dexp (in Da, below) and assignments to disk
             numbers_str = "_".join(str(x) for x in sorted(excluded_peptides))
-            filtered_dexp_file = f"{config['output']}_filteredPeptide_{numbers_str}.dexp"
-            filtered_output = np.vstack([config["times"], config["dexp"]])
-            np.savetxt(filtered_dexp_file, filtered_output.T, fmt='%.5f')
-            log.info(f"Filtered dexp saved to {filtered_dexp_file}")
+            _dexp_copies.append((f"{config['output']}_filteredPeptide_{numbers_str}.dexp",
+                                 np.array(config["dexp"], dtype=float), "kept", "%.5f", "Filtered dexp"))
 
             # Save filtered assignments with sequential renumbering
             filtered_ass_file = f"{config['output']}_filteredPeptide_{numbers_str}.ass"
@@ -752,6 +754,16 @@ def main(argv):
             f"[scale] {_src}: fractional uptake rescaled to daltons by "
             f"N_j ({_nj.min():.0f}-{_nj.max():.0f} amides per peptide)"
         )
+
+    # The .dexp copies (kinetic fill, interpolation, peptide exclusion) are written
+    # in Da, the scale that is fitted, so any of them can be refitted as it is.
+    for _path, _mat, _rows, _fmt, _what in _dexp_copies:
+        if _fraction_in:
+            _scale = _nj if _rows == "kept" else n_amides_per_peptide(
+                _kint, _all_assignments, config.get("n_term_exclude", 1))
+            _mat = _mat * _scale[:, None]
+        np.savetxt(_path, np.vstack([config["times"], _mat]).T, fmt=_fmt)
+        log.info(f"{_what} saved to {_path} (uptake in Da)")
 
     # Replicate seeds come from one recorded base seed, so a run can be
     # reproduced from its settings file (which stores the base seed).
@@ -852,6 +864,7 @@ def main(argv):
     manifest_file = f"{config['output']}_run.json"
     manifest = _run_manifest(config, argv, base_seed, rep_seeds, settings_file)
     _write_json(manifest_file, manifest)
+    _MANIFEST["path"] = manifest_file
 
     with Pool(config["n_cores"], initializer=init_worker) as pool:
         results = pool.starmap(run_bx if bx_on else run, args)
@@ -941,6 +954,61 @@ def _git_commit():
         return None
 
 
+# Path of this process's <out>_run.json once main() has written it.
+_MANIFEST = {"path": None}
+
+
+def _record_error(argv, exc):
+    """
+    Record why a run stopped in <out>_run.json: status "failed" when the run had
+    started fitting, "rejected" when it stopped before (bad input or options).
+    """
+    if any(a == "--anneal-config" or a.startswith("--anneal-config=") for a in argv):
+        return   # each annealing stage is its own exPfact run with its own record
+    path = _MANIFEST["path"]
+    if path and os.path.isfile(path):
+        with open(path) as f:
+            manifest = json.load(f)
+        manifest.update(status="failed", finished=time.strftime("%Y-%m-%dT%H:%M:%S"))
+    else:
+        out = None
+        for i, a in enumerate(argv):
+            if a == "--out" and i + 1 < len(argv):
+                out = argv[i + 1]
+            elif a.startswith("--out="):
+                out = a[len("--out="):]
+        if out is None and argv and os.path.isfile(argv[0]):
+            try:
+                if argv[0].endswith(".json"):
+                    with open(argv[0]) as f:
+                        out = json.load(f).get("output")
+                elif argv[0].endswith("_settings.txt"):
+                    out = read_fitting_settings(argv[0]).get("output")
+            except Exception:
+                out = None
+        if not out:
+            return
+        path = f"{out}_run.json"
+        if os.path.exists(path):
+            # never replace the record of an earlier run whose files are still here
+            path = f"{out}_run.rejected.json"
+        manifest = {
+            "schema": 1,
+            "status": "rejected",
+            "finished": time.strftime("%Y-%m-%dT%H:%M:%S"),
+            "expfact": {"git": _git_commit()},
+            "python": platform.python_version(),
+            "command": [os.path.basename(sys.executable), "exPfact.py", *argv],
+            "cwd": os.getcwd(),
+        }
+    message = str(exc) if not isinstance(exc, SystemExit) else "invalid command-line options (see the output)"
+    manifest["error"] = {"type": type(exc).__name__, "message": message}
+    try:
+        _write_json(path, manifest)
+    except OSError:
+        pass
+
+
 def _write_json(path, data):
     tmp = f"{path}.tmp"
     with open(tmp, "w") as f:
@@ -1004,4 +1072,12 @@ if __name__ == "__main__":
     if len(sys.argv) == 1:
         print(__doc__)
         sys.exit(1)
-    main(sys.argv[1:])
+    try:
+        main(sys.argv[1:])
+    except SystemExit as exc:   # argparse rejects bad options this way
+        if exc.code not in (0, None):
+            _record_error(sys.argv[1:], exc)
+        raise
+    except Exception as exc:
+        _record_error(sys.argv[1:], exc)
+        raise
