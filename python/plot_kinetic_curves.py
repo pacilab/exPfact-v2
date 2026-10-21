@@ -109,9 +109,10 @@ def _compute_curves_python(
     n_term_exclude: int = 1,
 ) -> np.ndarray:
     """
-    Pure-Python fallback for compute_curves — correct but slower.
+    Pure-Python fallback for compute_curves — correct but slower. Returns
+    absolute uptake in Da, like the compiled kernel:
 
-    D_j(t) = [N_ex - Σ_i exp(-r_i · t)] / N_ex
+    D_j(t) = N_ex - Σ_i exp(-r_i · t)
     r_i    = kint[i] / (exp(lnP[i]) + 1)        (–1 → non-exchangeable)
     """
     # Build per-residue rates; mark prolines / non-covered residues as –1
@@ -132,7 +133,7 @@ def _compute_curves_python(
         r = rates[np.array(exc)]                    # (n_ex,)
         # vectorised: exp(–r · t) for all residues × all times
         decay = np.exp(-np.outer(r, t_hours))       # (n_ex, n_time)
-        curves[i] = (n_ex - decay.sum(axis=0)) / n_ex
+        curves[i] = n_ex - decay.sum(axis=0)
 
     return curves
 
@@ -190,7 +191,7 @@ def compute_curves(
     Evaluate D(t) for every peptide at every time point in t_hours.
 
     Tries the compiled Cython extension first; falls back to pure Python.
-    Returns float64 array of shape [n_peptides × n_timepoints], fractional 0-1.
+    Returns float64 array of shape [n_peptides × n_timepoints], absolute uptake in Da.
     """
     try:
         from calc_dpred import calculate_dpred
@@ -887,7 +888,7 @@ def main() -> None:
     seq  = read_seq(args.seq)
     resn = args.res1 + len(seq) - 1
     # peptide ranges index the rate array directly; reject any outside the sequence
-    validate_assignments(np.asarray(assignments), resn, 1)
+    validate_assignments(np.asarray(assignments), resn, args.n_term_exclude)
 
     logger.info(
         f"Computing kint  (T={args.temperature} K, pH={args.pH}, "
