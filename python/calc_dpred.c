@@ -5512,7 +5512,6 @@ static PyArrayObject *__pyx_pf_10calc_dpred_2compute_peptide_uptake(CYTHON_UNUSE
   Py_ssize_t __pyx_t_22;
   Py_ssize_t __pyx_t_23;
   Py_ssize_t __pyx_t_24;
-  Py_ssize_t __pyx_t_25;
   int __pyx_lineno = 0;
   const char *__pyx_filename = NULL;
   int __pyx_clineno = 0;
@@ -5824,7 +5823,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_2compute_peptide_uptake(CYTHON_UNUSE
  *             for j in range(start + n_term_exclude - 1, end):
  *                 if residue_rates[j] >= 0:             # <<<<<<<<<<<<<<
  *                     dpred[i, k] += exp(-residue_rates[j] * time_points[k])
- *             dpred[i, k] = (n_amides[i] - dpred[i, k]) / n_amides[i]
+ *             # absolute uptake in daltons (Eq. 5); n_amides is retained only
  */
         __pyx_t_12 = __pyx_v_j;
         __pyx_t_17 = ((*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_residue_rates.rcbuffer->pybuffer.buf, __pyx_t_12, __pyx_pybuffernd_residue_rates.diminfo[0].strides)) >= 0.0);
@@ -5834,8 +5833,8 @@ static PyArrayObject *__pyx_pf_10calc_dpred_2compute_peptide_uptake(CYTHON_UNUSE
  *             for j in range(start + n_term_exclude - 1, end):
  *                 if residue_rates[j] >= 0:
  *                     dpred[i, k] += exp(-residue_rates[j] * time_points[k])             # <<<<<<<<<<<<<<
- *             dpred[i, k] = (n_amides[i] - dpred[i, k]) / n_amides[i]
- * 
+ *             # absolute uptake in daltons (Eq. 5); n_amides is retained only
+ *             # so that peptides with no exchangeable amide stay at zero
  */
           __Pyx_GetModuleGlobalName(__pyx_t_5, __pyx_n_s_exp); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 81, __pyx_L1_error)
           __Pyx_GOTREF(__pyx_t_5);
@@ -5877,15 +5876,15 @@ static PyArrayObject *__pyx_pf_10calc_dpred_2compute_peptide_uptake(CYTHON_UNUSE
  *             for j in range(start + n_term_exclude - 1, end):
  *                 if residue_rates[j] >= 0:             # <<<<<<<<<<<<<<
  *                     dpred[i, k] += exp(-residue_rates[j] * time_points[k])
- *             dpred[i, k] = (n_amides[i] - dpred[i, k]) / n_amides[i]
+ *             # absolute uptake in daltons (Eq. 5); n_amides is retained only
  */
         }
       }
 
-      /* "calc_dpred.pyx":82
- *                 if residue_rates[j] >= 0:
- *                     dpred[i, k] += exp(-residue_rates[j] * time_points[k])
- *             dpred[i, k] = (n_amides[i] - dpred[i, k]) / n_amides[i]             # <<<<<<<<<<<<<<
+      /* "calc_dpred.pyx":84
+ *             # absolute uptake in daltons (Eq. 5); n_amides is retained only
+ *             # so that peptides with no exchangeable amide stay at zero
+ *             dpred[i, k] = n_amides[i] - dpred[i, k]             # <<<<<<<<<<<<<<
  * 
  *     return dpred
  */
@@ -5893,14 +5892,13 @@ static PyArrayObject *__pyx_pf_10calc_dpred_2compute_peptide_uptake(CYTHON_UNUSE
       __pyx_t_13 = __pyx_v_i;
       __pyx_t_22 = __pyx_v_k;
       __pyx_t_23 = __pyx_v_i;
-      __pyx_t_24 = __pyx_v_i;
-      __pyx_t_25 = __pyx_v_k;
-      *__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_dpred.rcbuffer->pybuffer.buf, __pyx_t_24, __pyx_pybuffernd_dpred.diminfo[0].strides, __pyx_t_25, __pyx_pybuffernd_dpred.diminfo[1].strides) = (((*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_n_amides.rcbuffer->pybuffer.buf, __pyx_t_12, __pyx_pybuffernd_n_amides.diminfo[0].strides)) - (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_dpred.rcbuffer->pybuffer.buf, __pyx_t_13, __pyx_pybuffernd_dpred.diminfo[0].strides, __pyx_t_22, __pyx_pybuffernd_dpred.diminfo[1].strides))) / (*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_n_amides.rcbuffer->pybuffer.buf, __pyx_t_23, __pyx_pybuffernd_n_amides.diminfo[0].strides)));
+      __pyx_t_24 = __pyx_v_k;
+      *__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_dpred.rcbuffer->pybuffer.buf, __pyx_t_23, __pyx_pybuffernd_dpred.diminfo[0].strides, __pyx_t_24, __pyx_pybuffernd_dpred.diminfo[1].strides) = ((*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_n_amides.rcbuffer->pybuffer.buf, __pyx_t_12, __pyx_pybuffernd_n_amides.diminfo[0].strides)) - (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_dpred.rcbuffer->pybuffer.buf, __pyx_t_13, __pyx_pybuffernd_dpred.diminfo[0].strides, __pyx_t_22, __pyx_pybuffernd_dpred.diminfo[1].strides)));
     }
   }
 
-  /* "calc_dpred.pyx":84
- *             dpred[i, k] = (n_amides[i] - dpred[i, k]) / n_amides[i]
+  /* "calc_dpred.pyx":86
+ *             dpred[i, k] = n_amides[i] - dpred[i, k]
  * 
  *     return dpred             # <<<<<<<<<<<<<<
  * 
@@ -5953,7 +5951,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_2compute_peptide_uptake(CYTHON_UNUSE
   return __pyx_r;
 }
 
-/* "calc_dpred.pyx":87
+/* "calc_dpred.pyx":89
  * 
  * 
  * def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
@@ -5969,7 +5967,7 @@ PyObject *const *__pyx_args, Py_ssize_t __pyx_nargs, PyObject *__pyx_kwds
 PyObject *__pyx_args, PyObject *__pyx_kwds
 #endif
 ); /*proto*/
-PyDoc_STRVAR(__pyx_doc_10calc_dpred_4calculate_dpred, "\n    Main function to compute predicted uptake matrix.\n\n    Parameters\n    ----------\n    lnP         : natural log protection factors\n    time_points : array of exposure times\n    kint        : intrinsic exchange rates\n    assignments : peptide fragment assignment matrix\n    n_term_exclude : number of N-terminal residues to exclude (default=1)\n\n    Returns\n    -------\n    dpred : predicted D-uptake per peptide per time point\n    ");
+PyDoc_STRVAR(__pyx_doc_10calc_dpred_4calculate_dpred, "\n    Main function to compute predicted uptake matrix.\n\n    Parameters\n    ----------\n    lnP         : natural log protection factors\n    time_points : array of exposure times\n    kint        : intrinsic exchange rates\n    assignments : peptide fragment assignment matrix\n    n_term_exclude : number of N-terminal residues to exclude (default=1)\n\n    Returns\n    -------\n    dpred : predicted D-uptake per peptide per time point, in daltons\n    ");
 static PyMethodDef __pyx_mdef_10calc_dpred_5calculate_dpred = {"calculate_dpred", (PyCFunction)(void*)(__Pyx_PyCFunction_FastCallWithKeywords)__pyx_pw_10calc_dpred_5calculate_dpred, __Pyx_METH_FASTCALL|METH_KEYWORDS, __pyx_doc_10calc_dpred_4calculate_dpred};
 static PyArrayObject *__pyx_pw_10calc_dpred_5calculate_dpred(PyObject *__pyx_self, 
 #if CYTHON_METH_FASTCALL
@@ -6027,7 +6025,7 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[0]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 87, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 89, __pyx_L3_error)
         else goto __pyx_L5_argtuple_error;
         CYTHON_FALLTHROUGH;
         case  1:
@@ -6035,9 +6033,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[1]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 87, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 89, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, 1); __PYX_ERR(0, 87, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, 1); __PYX_ERR(0, 89, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  2:
@@ -6045,9 +6043,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[2]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 87, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 89, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, 2); __PYX_ERR(0, 87, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, 2); __PYX_ERR(0, 89, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  3:
@@ -6055,21 +6053,21 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[3]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 87, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 89, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, 3); __PYX_ERR(0, 87, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, 3); __PYX_ERR(0, 89, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  4:
         if (kw_args > 0) {
           PyObject* value = __Pyx_GetKwValue_FASTCALL(__pyx_kwds, __pyx_kwvalues, __pyx_n_s_n_term_exclude);
           if (value) { values[4] = __Pyx_Arg_NewRef_FASTCALL(value); kw_args--; }
-          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 87, __pyx_L3_error)
+          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 89, __pyx_L3_error)
         }
       }
       if (unlikely(kw_args > 0)) {
         const Py_ssize_t kwd_pos_args = __pyx_nargs;
-        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "calculate_dpred") < 0)) __PYX_ERR(0, 87, __pyx_L3_error)
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "calculate_dpred") < 0)) __PYX_ERR(0, 89, __pyx_L3_error)
       }
     } else {
       switch (__pyx_nargs) {
@@ -6088,14 +6086,14 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
     __pyx_v_kint = ((PyArrayObject *)values[2]);
     __pyx_v_assignments = ((PyArrayObject *)values[3]);
     if (values[4]) {
-      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[4]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 91, __pyx_L3_error)
+      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[4]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 93, __pyx_L3_error)
     } else {
       __pyx_v_n_term_exclude = ((int)((int)1));
     }
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, __pyx_nargs); __PYX_ERR(0, 87, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("calculate_dpred", 0, 4, 5, __pyx_nargs); __PYX_ERR(0, 89, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -6109,10 +6107,10 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_lnP), __pyx_ptype_5numpy_ndarray, 1, "lnP", 0))) __PYX_ERR(0, 87, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_time_points), __pyx_ptype_5numpy_ndarray, 1, "time_points", 0))) __PYX_ERR(0, 88, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kint), __pyx_ptype_5numpy_ndarray, 1, "kint", 0))) __PYX_ERR(0, 89, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 90, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_lnP), __pyx_ptype_5numpy_ndarray, 1, "lnP", 0))) __PYX_ERR(0, 89, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_time_points), __pyx_ptype_5numpy_ndarray, 1, "time_points", 0))) __PYX_ERR(0, 90, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kint), __pyx_ptype_5numpy_ndarray, 1, "kint", 0))) __PYX_ERR(0, 91, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 92, __pyx_L1_error)
   __pyx_r = __pyx_pf_10calc_dpred_4calculate_dpred(__pyx_self, __pyx_v_lnP, __pyx_v_time_points, __pyx_v_kint, __pyx_v_assignments, __pyx_v_n_term_exclude);
 
   /* function exit code */
@@ -6184,33 +6182,33 @@ static PyArrayObject *__pyx_pf_10calc_dpred_4calculate_dpred(CYTHON_UNUSED PyObj
   __pyx_pybuffernd_assignments.rcbuffer = &__pyx_pybuffer_assignments;
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_lnP.rcbuffer->pybuffer, (PyObject*)__pyx_v_lnP, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 87, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_lnP.rcbuffer->pybuffer, (PyObject*)__pyx_v_lnP, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 89, __pyx_L1_error)
   }
   __pyx_pybuffernd_lnP.diminfo[0].strides = __pyx_pybuffernd_lnP.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_lnP.diminfo[0].shape = __pyx_pybuffernd_lnP.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_time_points.rcbuffer->pybuffer, (PyObject*)__pyx_v_time_points, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 87, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_time_points.rcbuffer->pybuffer, (PyObject*)__pyx_v_time_points, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 89, __pyx_L1_error)
   }
   __pyx_pybuffernd_time_points.diminfo[0].strides = __pyx_pybuffernd_time_points.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_time_points.diminfo[0].shape = __pyx_pybuffernd_time_points.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kint.rcbuffer->pybuffer, (PyObject*)__pyx_v_kint, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 87, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kint.rcbuffer->pybuffer, (PyObject*)__pyx_v_kint, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 89, __pyx_L1_error)
   }
   __pyx_pybuffernd_kint.diminfo[0].strides = __pyx_pybuffernd_kint.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_kint.diminfo[0].shape = __pyx_pybuffernd_kint.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 87, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 89, __pyx_L1_error)
   }
   __pyx_pybuffernd_assignments.diminfo[0].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_assignments.diminfo[0].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_assignments.diminfo[1].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_assignments.diminfo[1].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[1];
 
-  /* "calc_dpred.pyx":107
- *     dpred : predicted D-uptake per peptide per time point
+  /* "calc_dpred.pyx":109
+ *     dpred : predicted D-uptake per peptide per time point, in daltons
  *     """
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)             # <<<<<<<<<<<<<<
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake(rates, assignments, time_points, n_term_exclude)
  *     return dpred
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_residue_rates); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 107, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_residue_rates); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 109, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   __pyx_t_4 = 0;
@@ -6230,17 +6228,17 @@ static PyArrayObject *__pyx_pf_10calc_dpred_4calculate_dpred(CYTHON_UNUSED PyObj
     PyObject *__pyx_callargs[3] = {__pyx_t_3, ((PyObject *)__pyx_v_kint), ((PyObject *)__pyx_v_lnP)};
     __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_2, __pyx_callargs+1-__pyx_t_4, 2+__pyx_t_4);
     __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 107, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 109, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 107, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 109, __pyx_L1_error)
   __pyx_t_5 = ((PyArrayObject *)__pyx_t_1);
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_rates.rcbuffer->pybuffer, (PyObject*)__pyx_t_5, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_rates = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_rates.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 107, __pyx_L1_error)
+      __PYX_ERR(0, 109, __pyx_L1_error)
     } else {__pyx_pybuffernd_rates.diminfo[0].strides = __pyx_pybuffernd_rates.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_rates.diminfo[0].shape = __pyx_pybuffernd_rates.rcbuffer->pybuffer.shape[0];
     }
   }
@@ -6248,16 +6246,16 @@ static PyArrayObject *__pyx_pf_10calc_dpred_4calculate_dpred(CYTHON_UNUSED PyObj
   __pyx_v_rates = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "calc_dpred.pyx":108
+  /* "calc_dpred.pyx":110
  *     """
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake(rates, assignments, time_points, n_term_exclude)             # <<<<<<<<<<<<<<
  *     return dpred
  * 
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_compute_peptide_uptake); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 108, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_compute_peptide_uptake); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 110, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = __Pyx_PyInt_From_int(__pyx_v_n_term_exclude); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 108, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyInt_From_int(__pyx_v_n_term_exclude); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 110, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __pyx_t_6 = NULL;
   __pyx_t_4 = 0;
@@ -6278,17 +6276,17 @@ static PyArrayObject *__pyx_pf_10calc_dpred_4calculate_dpred(CYTHON_UNUSED PyObj
     __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_2, __pyx_callargs+1-__pyx_t_4, 4+__pyx_t_4);
     __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 108, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 110, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 108, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 110, __pyx_L1_error)
   __pyx_t_7 = ((PyArrayObject *)__pyx_t_1);
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_dpred.rcbuffer->pybuffer, (PyObject*)__pyx_t_7, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) {
       __pyx_v_dpred = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_dpred.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 108, __pyx_L1_error)
+      __PYX_ERR(0, 110, __pyx_L1_error)
     } else {__pyx_pybuffernd_dpred.diminfo[0].strides = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_dpred.diminfo[0].shape = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_dpred.diminfo[1].strides = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_dpred.diminfo[1].shape = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.shape[1];
     }
   }
@@ -6296,7 +6294,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_4calculate_dpred(CYTHON_UNUSED PyObj
   __pyx_v_dpred = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "calc_dpred.pyx":109
+  /* "calc_dpred.pyx":111
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake(rates, assignments, time_points, n_term_exclude)
  *     return dpred             # <<<<<<<<<<<<<<
@@ -6308,7 +6306,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_4calculate_dpred(CYTHON_UNUSED PyObj
   __pyx_r = ((PyArrayObject *)__pyx_v_dpred);
   goto __pyx_L0;
 
-  /* "calc_dpred.pyx":87
+  /* "calc_dpred.pyx":89
  * 
  * 
  * def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
@@ -6351,7 +6349,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_4calculate_dpred(CYTHON_UNUSED PyObj
   return __pyx_r;
 }
 
-/* "calc_dpred.pyx":112
+/* "calc_dpred.pyx":114
  * 
  * 
  * def compute_peptide_uptake_bx(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,             # <<<<<<<<<<<<<<
@@ -6428,7 +6426,7 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[0]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 112, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 114, __pyx_L3_error)
         else goto __pyx_L5_argtuple_error;
         CYTHON_FALLTHROUGH;
         case  1:
@@ -6436,9 +6434,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[1]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 112, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 114, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 1); __PYX_ERR(0, 112, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 1); __PYX_ERR(0, 114, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  2:
@@ -6446,9 +6444,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[2]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 112, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 114, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 2); __PYX_ERR(0, 112, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 2); __PYX_ERR(0, 114, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  3:
@@ -6456,9 +6454,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[3]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 112, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 114, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 3); __PYX_ERR(0, 112, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 3); __PYX_ERR(0, 114, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  4:
@@ -6466,21 +6464,21 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[4]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 112, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 114, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 4); __PYX_ERR(0, 112, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, 4); __PYX_ERR(0, 114, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  5:
         if (kw_args > 0) {
           PyObject* value = __Pyx_GetKwValue_FASTCALL(__pyx_kwds, __pyx_kwvalues, __pyx_n_s_n_term_exclude);
           if (value) { values[5] = __Pyx_Arg_NewRef_FASTCALL(value); kw_args--; }
-          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 112, __pyx_L3_error)
+          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 114, __pyx_L3_error)
         }
       }
       if (unlikely(kw_args > 0)) {
         const Py_ssize_t kwd_pos_args = __pyx_nargs;
-        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "compute_peptide_uptake_bx") < 0)) __PYX_ERR(0, 112, __pyx_L3_error)
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "compute_peptide_uptake_bx") < 0)) __PYX_ERR(0, 114, __pyx_L3_error)
       }
     } else {
       switch (__pyx_nargs) {
@@ -6501,14 +6499,14 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
     __pyx_v_assignments = ((PyArrayObject *)values[3]);
     __pyx_v_time_points = ((PyArrayObject *)values[4]);
     if (values[5]) {
-      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[5]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 117, __pyx_L3_error)
+      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[5]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 119, __pyx_L3_error)
     } else {
       __pyx_v_n_term_exclude = ((int)((int)1));
     }
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, __pyx_nargs); __PYX_ERR(0, 112, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("compute_peptide_uptake_bx", 0, 5, 6, __pyx_nargs); __PYX_ERR(0, 114, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -6522,11 +6520,11 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_residue_rates), __pyx_ptype_5numpy_ndarray, 1, "residue_rates", 0))) __PYX_ERR(0, 112, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kback), __pyx_ptype_5numpy_ndarray, 1, "kback", 0))) __PYX_ERR(0, 113, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_tau), __pyx_ptype_5numpy_ndarray, 1, "tau", 0))) __PYX_ERR(0, 114, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 115, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_time_points), __pyx_ptype_5numpy_ndarray, 1, "time_points", 0))) __PYX_ERR(0, 116, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_residue_rates), __pyx_ptype_5numpy_ndarray, 1, "residue_rates", 0))) __PYX_ERR(0, 114, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kback), __pyx_ptype_5numpy_ndarray, 1, "kback", 0))) __PYX_ERR(0, 115, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_tau), __pyx_ptype_5numpy_ndarray, 1, "tau", 0))) __PYX_ERR(0, 116, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 117, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_time_points), __pyx_ptype_5numpy_ndarray, 1, "time_points", 0))) __PYX_ERR(0, 118, __pyx_L1_error)
   __pyx_r = __pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(__pyx_self, __pyx_v_residue_rates, __pyx_v_kback, __pyx_v_tau, __pyx_v_assignments, __pyx_v_time_points, __pyx_v_n_term_exclude);
 
   /* function exit code */
@@ -6622,31 +6620,31 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
   __pyx_pybuffernd_time_points.rcbuffer = &__pyx_pybuffer_time_points;
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_residue_rates.rcbuffer->pybuffer, (PyObject*)__pyx_v_residue_rates, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 112, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_residue_rates.rcbuffer->pybuffer, (PyObject*)__pyx_v_residue_rates, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 114, __pyx_L1_error)
   }
   __pyx_pybuffernd_residue_rates.diminfo[0].strides = __pyx_pybuffernd_residue_rates.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_residue_rates.diminfo[0].shape = __pyx_pybuffernd_residue_rates.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kback.rcbuffer->pybuffer, (PyObject*)__pyx_v_kback, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 112, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kback.rcbuffer->pybuffer, (PyObject*)__pyx_v_kback, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 114, __pyx_L1_error)
   }
   __pyx_pybuffernd_kback.diminfo[0].strides = __pyx_pybuffernd_kback.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_kback.diminfo[0].shape = __pyx_pybuffernd_kback.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_kback.diminfo[1].strides = __pyx_pybuffernd_kback.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_kback.diminfo[1].shape = __pyx_pybuffernd_kback.rcbuffer->pybuffer.shape[1];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_tau.rcbuffer->pybuffer, (PyObject*)__pyx_v_tau, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 112, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_tau.rcbuffer->pybuffer, (PyObject*)__pyx_v_tau, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 114, __pyx_L1_error)
   }
   __pyx_pybuffernd_tau.diminfo[0].strides = __pyx_pybuffernd_tau.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_tau.diminfo[0].shape = __pyx_pybuffernd_tau.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 112, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 114, __pyx_L1_error)
   }
   __pyx_pybuffernd_assignments.diminfo[0].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_assignments.diminfo[0].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_assignments.diminfo[1].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_assignments.diminfo[1].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[1];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_time_points.rcbuffer->pybuffer, (PyObject*)__pyx_v_time_points, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 112, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_time_points.rcbuffer->pybuffer, (PyObject*)__pyx_v_time_points, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 114, __pyx_L1_error)
   }
   __pyx_pybuffernd_time_points.diminfo[0].strides = __pyx_pybuffernd_time_points.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_time_points.diminfo[0].shape = __pyx_pybuffernd_time_points.rcbuffer->pybuffer.shape[0];
 
-  /* "calc_dpred.pyx":142
+  /* "calc_dpred.pyx":144
  *     dpred : [n_peptides, n_times] absolute uptake (Da).
  *     """
  *     cdef int n_peptides = assignments.shape[0]             # <<<<<<<<<<<<<<
@@ -6655,7 +6653,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
  */
   __pyx_v_n_peptides = (__pyx_f_5numpy_7ndarray_5shape_shape(((PyArrayObject *)__pyx_v_assignments))[0]);
 
-  /* "calc_dpred.pyx":143
+  /* "calc_dpred.pyx":145
  *     """
  *     cdef int n_peptides = assignments.shape[0]
  *     cdef int n_times = time_points.shape[0]             # <<<<<<<<<<<<<<
@@ -6664,28 +6662,28 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
  */
   __pyx_v_n_times = (__pyx_f_5numpy_7ndarray_5shape_shape(((PyArrayObject *)__pyx_v_time_points))[0]);
 
-  /* "calc_dpred.pyx":144
+  /* "calc_dpred.pyx":146
  *     cdef int n_peptides = assignments.shape[0]
  *     cdef int n_times = time_points.shape[0]
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = np.zeros((n_peptides, n_times))             # <<<<<<<<<<<<<<
  * 
  *     cdef int i, j, k, start, end
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_np); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 144, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_np); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 146, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_zeros); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 144, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_zeros); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 146, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyInt_From_int(__pyx_v_n_peptides); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 144, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyInt_From_int(__pyx_v_n_peptides); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 146, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_4 = __Pyx_PyInt_From_int(__pyx_v_n_times); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 144, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyInt_From_int(__pyx_v_n_times); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 146, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
-  __pyx_t_5 = PyTuple_New(2); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 144, __pyx_L1_error)
+  __pyx_t_5 = PyTuple_New(2); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 146, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_5);
   __Pyx_GIVEREF(__pyx_t_2);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_5, 0, __pyx_t_2)) __PYX_ERR(0, 144, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_5, 0, __pyx_t_2)) __PYX_ERR(0, 146, __pyx_L1_error);
   __Pyx_GIVEREF(__pyx_t_4);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_5, 1, __pyx_t_4)) __PYX_ERR(0, 144, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_5, 1, __pyx_t_4)) __PYX_ERR(0, 146, __pyx_L1_error);
   __pyx_t_2 = 0;
   __pyx_t_4 = 0;
   __pyx_t_4 = NULL;
@@ -6707,17 +6705,17 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
     __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_3, __pyx_callargs+1-__pyx_t_6, 1+__pyx_t_6);
     __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
     __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 144, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 146, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 144, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 146, __pyx_L1_error)
   __pyx_t_7 = ((PyArrayObject *)__pyx_t_1);
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_dpred.rcbuffer->pybuffer, (PyObject*)__pyx_t_7, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 2, 0, __pyx_stack) == -1)) {
       __pyx_v_dpred = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_dpred.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 144, __pyx_L1_error)
+      __PYX_ERR(0, 146, __pyx_L1_error)
     } else {__pyx_pybuffernd_dpred.diminfo[0].strides = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_dpred.diminfo[0].shape = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_dpred.diminfo[1].strides = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_dpred.diminfo[1].shape = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.shape[1];
     }
   }
@@ -6725,7 +6723,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
   __pyx_v_dpred = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "calc_dpred.pyx":149
+  /* "calc_dpred.pyx":151
  *     cdef double d_ij, r, kb, t, bx_factor
  * 
  *     for i in range(n_peptides):             # <<<<<<<<<<<<<<
@@ -6737,7 +6735,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
   for (__pyx_t_10 = 0; __pyx_t_10 < __pyx_t_9; __pyx_t_10+=1) {
     __pyx_v_i = __pyx_t_10;
 
-    /* "calc_dpred.pyx":150
+    /* "calc_dpred.pyx":152
  * 
  *     for i in range(n_peptides):
  *         start = assignments[i, 1]             # <<<<<<<<<<<<<<
@@ -6748,7 +6746,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
     __pyx_t_12 = 1;
     __pyx_v_start = (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_ITYPE_t *, __pyx_pybuffernd_assignments.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_assignments.diminfo[0].strides, __pyx_t_12, __pyx_pybuffernd_assignments.diminfo[1].strides));
 
-    /* "calc_dpred.pyx":151
+    /* "calc_dpred.pyx":153
  *     for i in range(n_peptides):
  *         start = assignments[i, 1]
  *         end = assignments[i, 2]             # <<<<<<<<<<<<<<
@@ -6759,7 +6757,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
     __pyx_t_11 = 2;
     __pyx_v_end = (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_ITYPE_t *, __pyx_pybuffernd_assignments.rcbuffer->pybuffer.buf, __pyx_t_12, __pyx_pybuffernd_assignments.diminfo[0].strides, __pyx_t_11, __pyx_pybuffernd_assignments.diminfo[1].strides));
 
-    /* "calc_dpred.pyx":152
+    /* "calc_dpred.pyx":154
  *         start = assignments[i, 1]
  *         end = assignments[i, 2]
  *         for k in range(n_times):             # <<<<<<<<<<<<<<
@@ -6771,7 +6769,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
     for (__pyx_t_15 = 0; __pyx_t_15 < __pyx_t_14; __pyx_t_15+=1) {
       __pyx_v_k = __pyx_t_15;
 
-      /* "calc_dpred.pyx":153
+      /* "calc_dpred.pyx":155
  *         end = assignments[i, 2]
  *         for k in range(n_times):
  *             t = time_points[k]             # <<<<<<<<<<<<<<
@@ -6781,7 +6779,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
       __pyx_t_11 = __pyx_v_k;
       __pyx_v_t = (*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_time_points.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_time_points.diminfo[0].strides));
 
-      /* "calc_dpred.pyx":154
+      /* "calc_dpred.pyx":156
  *         for k in range(n_times):
  *             t = time_points[k]
  *             for j in range(start + n_term_exclude - 1, end):             # <<<<<<<<<<<<<<
@@ -6793,7 +6791,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
       for (__pyx_t_18 = ((__pyx_v_start + __pyx_v_n_term_exclude) - 1); __pyx_t_18 < __pyx_t_17; __pyx_t_18+=1) {
         __pyx_v_j = __pyx_t_18;
 
-        /* "calc_dpred.pyx":155
+        /* "calc_dpred.pyx":157
  *             t = time_points[k]
  *             for j in range(start + n_term_exclude - 1, end):
  *                 r = residue_rates[j]             # <<<<<<<<<<<<<<
@@ -6803,7 +6801,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
         __pyx_t_11 = __pyx_v_j;
         __pyx_v_r = (*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_residue_rates.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_residue_rates.diminfo[0].strides));
 
-        /* "calc_dpred.pyx":156
+        /* "calc_dpred.pyx":158
  *             for j in range(start + n_term_exclude - 1, end):
  *                 r = residue_rates[j]
  *                 if r < 0:             # <<<<<<<<<<<<<<
@@ -6813,7 +6811,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
         __pyx_t_19 = (__pyx_v_r < 0.0);
         if (__pyx_t_19) {
 
-          /* "calc_dpred.pyx":157
+          /* "calc_dpred.pyx":159
  *                 r = residue_rates[j]
  *                 if r < 0:
  *                     continue             # <<<<<<<<<<<<<<
@@ -6822,7 +6820,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
  */
           goto __pyx_L7_continue;
 
-          /* "calc_dpred.pyx":156
+          /* "calc_dpred.pyx":158
  *             for j in range(start + n_term_exclude - 1, end):
  *                 r = residue_rates[j]
  *                 if r < 0:             # <<<<<<<<<<<<<<
@@ -6831,7 +6829,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
  */
         }
 
-        /* "calc_dpred.pyx":158
+        /* "calc_dpred.pyx":160
  *                 if r < 0:
  *                     continue
  *                 kb = kback[i, j]             # <<<<<<<<<<<<<<
@@ -6842,7 +6840,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
         __pyx_t_12 = __pyx_v_j;
         __pyx_v_kb = (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_kback.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_kback.diminfo[0].strides, __pyx_t_12, __pyx_pybuffernd_kback.diminfo[1].strides));
 
-        /* "calc_dpred.pyx":159
+        /* "calc_dpred.pyx":161
  *                     continue
  *                 kb = kback[i, j]
  *                 if kb < 0:             # <<<<<<<<<<<<<<
@@ -6852,7 +6850,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
         __pyx_t_19 = (__pyx_v_kb < 0.0);
         if (__pyx_t_19) {
 
-          /* "calc_dpred.pyx":160
+          /* "calc_dpred.pyx":162
  *                 kb = kback[i, j]
  *                 if kb < 0:
  *                     continue             # <<<<<<<<<<<<<<
@@ -6861,7 +6859,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
  */
           goto __pyx_L7_continue;
 
-          /* "calc_dpred.pyx":159
+          /* "calc_dpred.pyx":161
  *                     continue
  *                 kb = kback[i, j]
  *                 if kb < 0:             # <<<<<<<<<<<<<<
@@ -6870,16 +6868,16 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
  */
         }
 
-        /* "calc_dpred.pyx":161
+        /* "calc_dpred.pyx":163
  *                 if kb < 0:
  *                     continue
  *                 d_ij = 1.0 - exp(-r * t)             # <<<<<<<<<<<<<<
  *                 bx_factor = exp(-kb * tau[i])
  *                 dpred[i, k] += d_ij * bx_factor
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_exp); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 161, __pyx_L1_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_exp); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 163, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_3);
-        __pyx_t_5 = PyFloat_FromDouble(((-__pyx_v_r) * __pyx_v_t)); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 161, __pyx_L1_error)
+        __pyx_t_5 = PyFloat_FromDouble(((-__pyx_v_r) * __pyx_v_t)); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 163, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_5);
         __pyx_t_4 = NULL;
         __pyx_t_6 = 0;
@@ -6900,28 +6898,28 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
           __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_3, __pyx_callargs+1-__pyx_t_6, 1+__pyx_t_6);
           __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
           __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-          if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 161, __pyx_L1_error)
+          if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 163, __pyx_L1_error)
           __Pyx_GOTREF(__pyx_t_1);
           __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
         }
-        __pyx_t_3 = __Pyx_PyFloat_SubtractCObj(__pyx_float_1_0, __pyx_t_1, 1.0, 0, 0); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 161, __pyx_L1_error)
+        __pyx_t_3 = __Pyx_PyFloat_SubtractCObj(__pyx_float_1_0, __pyx_t_1, 1.0, 0, 0); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 163, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_3);
         __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
-        __pyx_t_20 = __pyx_PyFloat_AsDouble(__pyx_t_3); if (unlikely((__pyx_t_20 == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 161, __pyx_L1_error)
+        __pyx_t_20 = __pyx_PyFloat_AsDouble(__pyx_t_3); if (unlikely((__pyx_t_20 == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 163, __pyx_L1_error)
         __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
         __pyx_v_d_ij = __pyx_t_20;
 
-        /* "calc_dpred.pyx":162
+        /* "calc_dpred.pyx":164
  *                     continue
  *                 d_ij = 1.0 - exp(-r * t)
  *                 bx_factor = exp(-kb * tau[i])             # <<<<<<<<<<<<<<
  *                 dpred[i, k] += d_ij * bx_factor
  *     return dpred
  */
-        __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_exp); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 162, __pyx_L1_error)
+        __Pyx_GetModuleGlobalName(__pyx_t_1, __pyx_n_s_exp); if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 164, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         __pyx_t_12 = __pyx_v_i;
-        __pyx_t_5 = PyFloat_FromDouble(((-__pyx_v_kb) * (*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_tau.rcbuffer->pybuffer.buf, __pyx_t_12, __pyx_pybuffernd_tau.diminfo[0].strides)))); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 162, __pyx_L1_error)
+        __pyx_t_5 = PyFloat_FromDouble(((-__pyx_v_kb) * (*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_tau.rcbuffer->pybuffer.buf, __pyx_t_12, __pyx_pybuffernd_tau.diminfo[0].strides)))); if (unlikely(!__pyx_t_5)) __PYX_ERR(0, 164, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_5);
         __pyx_t_4 = NULL;
         __pyx_t_6 = 0;
@@ -6942,15 +6940,15 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
           __pyx_t_3 = __Pyx_PyObject_FastCall(__pyx_t_1, __pyx_callargs+1-__pyx_t_6, 1+__pyx_t_6);
           __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
           __Pyx_DECREF(__pyx_t_5); __pyx_t_5 = 0;
-          if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 162, __pyx_L1_error)
+          if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 164, __pyx_L1_error)
           __Pyx_GOTREF(__pyx_t_3);
           __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
         }
-        __pyx_t_20 = __pyx_PyFloat_AsDouble(__pyx_t_3); if (unlikely((__pyx_t_20 == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 162, __pyx_L1_error)
+        __pyx_t_20 = __pyx_PyFloat_AsDouble(__pyx_t_3); if (unlikely((__pyx_t_20 == (double)-1) && PyErr_Occurred())) __PYX_ERR(0, 164, __pyx_L1_error)
         __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
         __pyx_v_bx_factor = __pyx_t_20;
 
-        /* "calc_dpred.pyx":163
+        /* "calc_dpred.pyx":165
  *                 d_ij = 1.0 - exp(-r * t)
  *                 bx_factor = exp(-kb * tau[i])
  *                 dpred[i, k] += d_ij * bx_factor             # <<<<<<<<<<<<<<
@@ -6965,7 +6963,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
     }
   }
 
-  /* "calc_dpred.pyx":164
+  /* "calc_dpred.pyx":166
  *                 bx_factor = exp(-kb * tau[i])
  *                 dpred[i, k] += d_ij * bx_factor
  *     return dpred             # <<<<<<<<<<<<<<
@@ -6977,7 +6975,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
   __pyx_r = ((PyArrayObject *)__pyx_v_dpred);
   goto __pyx_L0;
 
-  /* "calc_dpred.pyx":112
+  /* "calc_dpred.pyx":114
  * 
  * 
  * def compute_peptide_uptake_bx(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,             # <<<<<<<<<<<<<<
@@ -7020,7 +7018,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_6compute_peptide_uptake_bx(CYTHON_UN
   return __pyx_r;
 }
 
-/* "calc_dpred.pyx":167
+/* "calc_dpred.pyx":169
  * 
  * 
  * def calculate_dpred_bx(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
@@ -7100,7 +7098,7 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[0]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 167, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 169, __pyx_L3_error)
         else goto __pyx_L5_argtuple_error;
         CYTHON_FALLTHROUGH;
         case  1:
@@ -7108,9 +7106,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[1]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 167, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 169, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 1); __PYX_ERR(0, 167, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 1); __PYX_ERR(0, 169, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  2:
@@ -7118,9 +7116,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[2]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 167, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 169, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 2); __PYX_ERR(0, 167, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 2); __PYX_ERR(0, 169, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  3:
@@ -7128,9 +7126,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[3]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 167, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 169, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 3); __PYX_ERR(0, 167, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 3); __PYX_ERR(0, 169, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  4:
@@ -7138,9 +7136,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[4]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 167, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 169, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 4); __PYX_ERR(0, 167, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 4); __PYX_ERR(0, 169, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  5:
@@ -7148,21 +7146,21 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[5]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 167, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 169, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 5); __PYX_ERR(0, 167, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, 5); __PYX_ERR(0, 169, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  6:
         if (kw_args > 0) {
           PyObject* value = __Pyx_GetKwValue_FASTCALL(__pyx_kwds, __pyx_kwvalues, __pyx_n_s_n_term_exclude);
           if (value) { values[6] = __Pyx_Arg_NewRef_FASTCALL(value); kw_args--; }
-          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 167, __pyx_L3_error)
+          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 169, __pyx_L3_error)
         }
       }
       if (unlikely(kw_args > 0)) {
         const Py_ssize_t kwd_pos_args = __pyx_nargs;
-        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "calculate_dpred_bx") < 0)) __PYX_ERR(0, 167, __pyx_L3_error)
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "calculate_dpred_bx") < 0)) __PYX_ERR(0, 169, __pyx_L3_error)
       }
     } else {
       switch (__pyx_nargs) {
@@ -7185,14 +7183,14 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
     __pyx_v_kback = ((PyArrayObject *)values[4]);
     __pyx_v_assignments = ((PyArrayObject *)values[5]);
     if (values[6]) {
-      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[6]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 173, __pyx_L3_error)
+      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[6]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 175, __pyx_L3_error)
     } else {
       __pyx_v_n_term_exclude = ((int)((int)1));
     }
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, __pyx_nargs); __PYX_ERR(0, 167, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("calculate_dpred_bx", 0, 6, 7, __pyx_nargs); __PYX_ERR(0, 169, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -7206,12 +7204,12 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_lnP), __pyx_ptype_5numpy_ndarray, 1, "lnP", 0))) __PYX_ERR(0, 167, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_tau), __pyx_ptype_5numpy_ndarray, 1, "tau", 0))) __PYX_ERR(0, 168, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_time_points), __pyx_ptype_5numpy_ndarray, 1, "time_points", 0))) __PYX_ERR(0, 169, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kint), __pyx_ptype_5numpy_ndarray, 1, "kint", 0))) __PYX_ERR(0, 170, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kback), __pyx_ptype_5numpy_ndarray, 1, "kback", 0))) __PYX_ERR(0, 171, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 172, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_lnP), __pyx_ptype_5numpy_ndarray, 1, "lnP", 0))) __PYX_ERR(0, 169, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_tau), __pyx_ptype_5numpy_ndarray, 1, "tau", 0))) __PYX_ERR(0, 170, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_time_points), __pyx_ptype_5numpy_ndarray, 1, "time_points", 0))) __PYX_ERR(0, 171, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kint), __pyx_ptype_5numpy_ndarray, 1, "kint", 0))) __PYX_ERR(0, 172, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kback), __pyx_ptype_5numpy_ndarray, 1, "kback", 0))) __PYX_ERR(0, 173, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 174, __pyx_L1_error)
   __pyx_r = __pyx_pf_10calc_dpred_8calculate_dpred_bx(__pyx_self, __pyx_v_lnP, __pyx_v_tau, __pyx_v_time_points, __pyx_v_kint, __pyx_v_kback, __pyx_v_assignments, __pyx_v_n_term_exclude);
 
   /* function exit code */
@@ -7295,43 +7293,43 @@ static PyArrayObject *__pyx_pf_10calc_dpred_8calculate_dpred_bx(CYTHON_UNUSED Py
   __pyx_pybuffernd_assignments.rcbuffer = &__pyx_pybuffer_assignments;
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_lnP.rcbuffer->pybuffer, (PyObject*)__pyx_v_lnP, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 167, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_lnP.rcbuffer->pybuffer, (PyObject*)__pyx_v_lnP, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 169, __pyx_L1_error)
   }
   __pyx_pybuffernd_lnP.diminfo[0].strides = __pyx_pybuffernd_lnP.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_lnP.diminfo[0].shape = __pyx_pybuffernd_lnP.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_tau.rcbuffer->pybuffer, (PyObject*)__pyx_v_tau, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 167, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_tau.rcbuffer->pybuffer, (PyObject*)__pyx_v_tau, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 169, __pyx_L1_error)
   }
   __pyx_pybuffernd_tau.diminfo[0].strides = __pyx_pybuffernd_tau.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_tau.diminfo[0].shape = __pyx_pybuffernd_tau.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_time_points.rcbuffer->pybuffer, (PyObject*)__pyx_v_time_points, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 167, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_time_points.rcbuffer->pybuffer, (PyObject*)__pyx_v_time_points, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 169, __pyx_L1_error)
   }
   __pyx_pybuffernd_time_points.diminfo[0].strides = __pyx_pybuffernd_time_points.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_time_points.diminfo[0].shape = __pyx_pybuffernd_time_points.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kint.rcbuffer->pybuffer, (PyObject*)__pyx_v_kint, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 167, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kint.rcbuffer->pybuffer, (PyObject*)__pyx_v_kint, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 169, __pyx_L1_error)
   }
   __pyx_pybuffernd_kint.diminfo[0].strides = __pyx_pybuffernd_kint.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_kint.diminfo[0].shape = __pyx_pybuffernd_kint.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kback.rcbuffer->pybuffer, (PyObject*)__pyx_v_kback, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 167, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kback.rcbuffer->pybuffer, (PyObject*)__pyx_v_kback, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 169, __pyx_L1_error)
   }
   __pyx_pybuffernd_kback.diminfo[0].strides = __pyx_pybuffernd_kback.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_kback.diminfo[0].shape = __pyx_pybuffernd_kback.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_kback.diminfo[1].strides = __pyx_pybuffernd_kback.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_kback.diminfo[1].shape = __pyx_pybuffernd_kback.rcbuffer->pybuffer.shape[1];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 167, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 169, __pyx_L1_error)
   }
   __pyx_pybuffernd_assignments.diminfo[0].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_assignments.diminfo[0].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_assignments.diminfo[1].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_assignments.diminfo[1].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[1];
 
-  /* "calc_dpred.pyx":191
+  /* "calc_dpred.pyx":193
  *     dpred : [n_peptides, n_times] absolute uptake (Da).
  *     """
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)             # <<<<<<<<<<<<<<
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake_bx(
  *         rates, kback, tau, assignments, time_points, n_term_exclude
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_residue_rates); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 191, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_get_residue_rates); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 193, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_3 = NULL;
   __pyx_t_4 = 0;
@@ -7351,17 +7349,17 @@ static PyArrayObject *__pyx_pf_10calc_dpred_8calculate_dpred_bx(CYTHON_UNUSED Py
     PyObject *__pyx_callargs[3] = {__pyx_t_3, ((PyObject *)__pyx_v_kint), ((PyObject *)__pyx_v_lnP)};
     __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_2, __pyx_callargs+1-__pyx_t_4, 2+__pyx_t_4);
     __Pyx_XDECREF(__pyx_t_3); __pyx_t_3 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 191, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 193, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 191, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 193, __pyx_L1_error)
   __pyx_t_5 = ((PyArrayObject *)__pyx_t_1);
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_rates.rcbuffer->pybuffer, (PyObject*)__pyx_t_5, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_rates = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_rates.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 191, __pyx_L1_error)
+      __PYX_ERR(0, 193, __pyx_L1_error)
     } else {__pyx_pybuffernd_rates.diminfo[0].strides = __pyx_pybuffernd_rates.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_rates.diminfo[0].shape = __pyx_pybuffernd_rates.rcbuffer->pybuffer.shape[0];
     }
   }
@@ -7369,24 +7367,24 @@ static PyArrayObject *__pyx_pf_10calc_dpred_8calculate_dpred_bx(CYTHON_UNUSED Py
   __pyx_v_rates = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "calc_dpred.pyx":192
+  /* "calc_dpred.pyx":194
  *     """
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake_bx(             # <<<<<<<<<<<<<<
  *         rates, kback, tau, assignments, time_points, n_term_exclude
  *     )
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_compute_peptide_uptake_bx); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 192, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_compute_peptide_uptake_bx); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 194, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
 
-  /* "calc_dpred.pyx":193
+  /* "calc_dpred.pyx":195
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake_bx(
  *         rates, kback, tau, assignments, time_points, n_term_exclude             # <<<<<<<<<<<<<<
  *     )
  *     return dpred
  */
-  __pyx_t_3 = __Pyx_PyInt_From_int(__pyx_v_n_term_exclude); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 193, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyInt_From_int(__pyx_v_n_term_exclude); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 195, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __pyx_t_6 = NULL;
   __pyx_t_4 = 0;
@@ -7407,25 +7405,25 @@ static PyArrayObject *__pyx_pf_10calc_dpred_8calculate_dpred_bx(CYTHON_UNUSED Py
     __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_2, __pyx_callargs+1-__pyx_t_4, 6+__pyx_t_4);
     __Pyx_XDECREF(__pyx_t_6); __pyx_t_6 = 0;
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 192, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 194, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   }
 
-  /* "calc_dpred.pyx":192
+  /* "calc_dpred.pyx":194
  *     """
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
  *     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake_bx(             # <<<<<<<<<<<<<<
  *         rates, kback, tau, assignments, time_points, n_term_exclude
  *     )
  */
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 192, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 194, __pyx_L1_error)
   __pyx_t_7 = ((PyArrayObject *)__pyx_t_1);
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_dpred.rcbuffer->pybuffer, (PyObject*)__pyx_t_7, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) {
       __pyx_v_dpred = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_dpred.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 192, __pyx_L1_error)
+      __PYX_ERR(0, 194, __pyx_L1_error)
     } else {__pyx_pybuffernd_dpred.diminfo[0].strides = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_dpred.diminfo[0].shape = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_dpred.diminfo[1].strides = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_dpred.diminfo[1].shape = __pyx_pybuffernd_dpred.rcbuffer->pybuffer.shape[1];
     }
   }
@@ -7433,7 +7431,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_8calculate_dpred_bx(CYTHON_UNUSED Py
   __pyx_v_dpred = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "calc_dpred.pyx":195
+  /* "calc_dpred.pyx":197
  *         rates, kback, tau, assignments, time_points, n_term_exclude
  *     )
  *     return dpred             # <<<<<<<<<<<<<<
@@ -7445,7 +7443,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_8calculate_dpred_bx(CYTHON_UNUSED Py
   __pyx_r = ((PyArrayObject *)__pyx_v_dpred);
   goto __pyx_L0;
 
-  /* "calc_dpred.pyx":167
+  /* "calc_dpred.pyx":169
  * 
  * 
  * def calculate_dpred_bx(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
@@ -7492,7 +7490,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_8calculate_dpred_bx(CYTHON_UNUSED Py
   return __pyx_r;
 }
 
-/* "calc_dpred.pyx":198
+/* "calc_dpred.pyx":200
  * 
  * 
  * def compute_max_uptake_bx(cnp.ndarray[DTYPE_t, ndim=2] kback,             # <<<<<<<<<<<<<<
@@ -7563,7 +7561,7 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[0]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 198, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 200, __pyx_L3_error)
         else goto __pyx_L5_argtuple_error;
         CYTHON_FALLTHROUGH;
         case  1:
@@ -7571,9 +7569,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[1]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 198, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 200, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("compute_max_uptake_bx", 0, 3, 4, 1); __PYX_ERR(0, 198, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("compute_max_uptake_bx", 0, 3, 4, 1); __PYX_ERR(0, 200, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  2:
@@ -7581,21 +7579,21 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
           (void)__Pyx_Arg_NewRef_FASTCALL(values[2]);
           kw_args--;
         }
-        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 198, __pyx_L3_error)
+        else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 200, __pyx_L3_error)
         else {
-          __Pyx_RaiseArgtupleInvalid("compute_max_uptake_bx", 0, 3, 4, 2); __PYX_ERR(0, 198, __pyx_L3_error)
+          __Pyx_RaiseArgtupleInvalid("compute_max_uptake_bx", 0, 3, 4, 2); __PYX_ERR(0, 200, __pyx_L3_error)
         }
         CYTHON_FALLTHROUGH;
         case  3:
         if (kw_args > 0) {
           PyObject* value = __Pyx_GetKwValue_FASTCALL(__pyx_kwds, __pyx_kwvalues, __pyx_n_s_n_term_exclude);
           if (value) { values[3] = __Pyx_Arg_NewRef_FASTCALL(value); kw_args--; }
-          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 198, __pyx_L3_error)
+          else if (unlikely(PyErr_Occurred())) __PYX_ERR(0, 200, __pyx_L3_error)
         }
       }
       if (unlikely(kw_args > 0)) {
         const Py_ssize_t kwd_pos_args = __pyx_nargs;
-        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "compute_max_uptake_bx") < 0)) __PYX_ERR(0, 198, __pyx_L3_error)
+        if (unlikely(__Pyx_ParseOptionalKeywords(__pyx_kwds, __pyx_kwvalues, __pyx_pyargnames, 0, values + 0, kwd_pos_args, "compute_max_uptake_bx") < 0)) __PYX_ERR(0, 200, __pyx_L3_error)
       }
     } else {
       switch (__pyx_nargs) {
@@ -7612,14 +7610,14 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
     __pyx_v_tau = ((PyArrayObject *)values[1]);
     __pyx_v_assignments = ((PyArrayObject *)values[2]);
     if (values[3]) {
-      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[3]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 201, __pyx_L3_error)
+      __pyx_v_n_term_exclude = __Pyx_PyInt_As_int(values[3]); if (unlikely((__pyx_v_n_term_exclude == (int)-1) && PyErr_Occurred())) __PYX_ERR(0, 203, __pyx_L3_error)
     } else {
       __pyx_v_n_term_exclude = ((int)((int)1));
     }
   }
   goto __pyx_L6_skip;
   __pyx_L5_argtuple_error:;
-  __Pyx_RaiseArgtupleInvalid("compute_max_uptake_bx", 0, 3, 4, __pyx_nargs); __PYX_ERR(0, 198, __pyx_L3_error)
+  __Pyx_RaiseArgtupleInvalid("compute_max_uptake_bx", 0, 3, 4, __pyx_nargs); __PYX_ERR(0, 200, __pyx_L3_error)
   __pyx_L6_skip:;
   goto __pyx_L4_argument_unpacking_done;
   __pyx_L3_error:;
@@ -7633,9 +7631,9 @@ PyObject *__pyx_args, PyObject *__pyx_kwds
   __Pyx_RefNannyFinishContext();
   return NULL;
   __pyx_L4_argument_unpacking_done:;
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kback), __pyx_ptype_5numpy_ndarray, 1, "kback", 0))) __PYX_ERR(0, 198, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_tau), __pyx_ptype_5numpy_ndarray, 1, "tau", 0))) __PYX_ERR(0, 199, __pyx_L1_error)
-  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 200, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_kback), __pyx_ptype_5numpy_ndarray, 1, "kback", 0))) __PYX_ERR(0, 200, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_tau), __pyx_ptype_5numpy_ndarray, 1, "tau", 0))) __PYX_ERR(0, 201, __pyx_L1_error)
+  if (unlikely(!__Pyx_ArgTypeTest(((PyObject *)__pyx_v_assignments), __pyx_ptype_5numpy_ndarray, 1, "assignments", 0))) __PYX_ERR(0, 202, __pyx_L1_error)
   __pyx_r = __pyx_pf_10calc_dpred_10compute_max_uptake_bx(__pyx_self, __pyx_v_kback, __pyx_v_tau, __pyx_v_assignments, __pyx_v_n_term_exclude);
 
   /* function exit code */
@@ -7709,21 +7707,21 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
   __pyx_pybuffernd_assignments.rcbuffer = &__pyx_pybuffer_assignments;
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kback.rcbuffer->pybuffer, (PyObject*)__pyx_v_kback, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 198, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_kback.rcbuffer->pybuffer, (PyObject*)__pyx_v_kback, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 200, __pyx_L1_error)
   }
   __pyx_pybuffernd_kback.diminfo[0].strides = __pyx_pybuffernd_kback.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_kback.diminfo[0].shape = __pyx_pybuffernd_kback.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_kback.diminfo[1].strides = __pyx_pybuffernd_kback.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_kback.diminfo[1].shape = __pyx_pybuffernd_kback.rcbuffer->pybuffer.shape[1];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_tau.rcbuffer->pybuffer, (PyObject*)__pyx_v_tau, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 198, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_tau.rcbuffer->pybuffer, (PyObject*)__pyx_v_tau, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 1, 0, __pyx_stack) == -1)) __PYX_ERR(0, 200, __pyx_L1_error)
   }
   __pyx_pybuffernd_tau.diminfo[0].strides = __pyx_pybuffernd_tau.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_tau.diminfo[0].shape = __pyx_pybuffernd_tau.rcbuffer->pybuffer.shape[0];
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
-    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 198, __pyx_L1_error)
+    if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_assignments.rcbuffer->pybuffer, (PyObject*)__pyx_v_assignments, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_ITYPE_t, PyBUF_FORMAT| PyBUF_STRIDES, 2, 0, __pyx_stack) == -1)) __PYX_ERR(0, 200, __pyx_L1_error)
   }
   __pyx_pybuffernd_assignments.diminfo[0].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_assignments.diminfo[0].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[0]; __pyx_pybuffernd_assignments.diminfo[1].strides = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.strides[1]; __pyx_pybuffernd_assignments.diminfo[1].shape = __pyx_pybuffernd_assignments.rcbuffer->pybuffer.shape[1];
 
-  /* "calc_dpred.pyx":207
+  /* "calc_dpred.pyx":209
  *     Used by the MaxD pre-fit (Brent root finder).
  *     """
  *     cdef int n_peptides = assignments.shape[0]             # <<<<<<<<<<<<<<
@@ -7732,19 +7730,19 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
  */
   __pyx_v_n_peptides = (__pyx_f_5numpy_7ndarray_5shape_shape(((PyArrayObject *)__pyx_v_assignments))[0]);
 
-  /* "calc_dpred.pyx":208
+  /* "calc_dpred.pyx":210
  *     """
  *     cdef int n_peptides = assignments.shape[0]
  *     cdef cnp.ndarray[DTYPE_t, ndim=1] out = np.zeros(n_peptides)             # <<<<<<<<<<<<<<
  *     cdef int i, j, start, end
  *     cdef double kb
  */
-  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_np); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 208, __pyx_L1_error)
+  __Pyx_GetModuleGlobalName(__pyx_t_2, __pyx_n_s_np); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 210, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_zeros); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 208, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyObject_GetAttrStr(__pyx_t_2, __pyx_n_s_zeros); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 210, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyInt_From_int(__pyx_v_n_peptides); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 208, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyInt_From_int(__pyx_v_n_peptides); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 210, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __pyx_t_4 = NULL;
   __pyx_t_5 = 0;
@@ -7765,17 +7763,17 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
     __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_3, __pyx_callargs+1-__pyx_t_5, 1+__pyx_t_5);
     __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
     __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 208, __pyx_L1_error)
+    if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 210, __pyx_L1_error)
     __Pyx_GOTREF(__pyx_t_1);
     __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   }
-  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 208, __pyx_L1_error)
+  if (!(likely(((__pyx_t_1) == Py_None) || likely(__Pyx_TypeTest(__pyx_t_1, __pyx_ptype_5numpy_ndarray))))) __PYX_ERR(0, 210, __pyx_L1_error)
   __pyx_t_6 = ((PyArrayObject *)__pyx_t_1);
   {
     __Pyx_BufFmt_StackElem __pyx_stack[1];
     if (unlikely(__Pyx_GetBufferAndValidate(&__pyx_pybuffernd_out.rcbuffer->pybuffer, (PyObject*)__pyx_t_6, &__Pyx_TypeInfo_nn___pyx_t_10calc_dpred_DTYPE_t, PyBUF_FORMAT| PyBUF_STRIDES| PyBUF_WRITABLE, 1, 0, __pyx_stack) == -1)) {
       __pyx_v_out = ((PyArrayObject *)Py_None); __Pyx_INCREF(Py_None); __pyx_pybuffernd_out.rcbuffer->pybuffer.buf = NULL;
-      __PYX_ERR(0, 208, __pyx_L1_error)
+      __PYX_ERR(0, 210, __pyx_L1_error)
     } else {__pyx_pybuffernd_out.diminfo[0].strides = __pyx_pybuffernd_out.rcbuffer->pybuffer.strides[0]; __pyx_pybuffernd_out.diminfo[0].shape = __pyx_pybuffernd_out.rcbuffer->pybuffer.shape[0];
     }
   }
@@ -7783,7 +7781,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
   __pyx_v_out = ((PyArrayObject *)__pyx_t_1);
   __pyx_t_1 = 0;
 
-  /* "calc_dpred.pyx":211
+  /* "calc_dpred.pyx":213
  *     cdef int i, j, start, end
  *     cdef double kb
  *     for i in range(n_peptides):             # <<<<<<<<<<<<<<
@@ -7795,7 +7793,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
   for (__pyx_t_9 = 0; __pyx_t_9 < __pyx_t_8; __pyx_t_9+=1) {
     __pyx_v_i = __pyx_t_9;
 
-    /* "calc_dpred.pyx":212
+    /* "calc_dpred.pyx":214
  *     cdef double kb
  *     for i in range(n_peptides):
  *         start = assignments[i, 1]             # <<<<<<<<<<<<<<
@@ -7806,7 +7804,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
     __pyx_t_11 = 1;
     __pyx_v_start = (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_ITYPE_t *, __pyx_pybuffernd_assignments.rcbuffer->pybuffer.buf, __pyx_t_10, __pyx_pybuffernd_assignments.diminfo[0].strides, __pyx_t_11, __pyx_pybuffernd_assignments.diminfo[1].strides));
 
-    /* "calc_dpred.pyx":213
+    /* "calc_dpred.pyx":215
  *     for i in range(n_peptides):
  *         start = assignments[i, 1]
  *         end = assignments[i, 2]             # <<<<<<<<<<<<<<
@@ -7817,7 +7815,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
     __pyx_t_10 = 2;
     __pyx_v_end = (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_ITYPE_t *, __pyx_pybuffernd_assignments.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_assignments.diminfo[0].strides, __pyx_t_10, __pyx_pybuffernd_assignments.diminfo[1].strides));
 
-    /* "calc_dpred.pyx":214
+    /* "calc_dpred.pyx":216
  *         start = assignments[i, 1]
  *         end = assignments[i, 2]
  *         for j in range(start + n_term_exclude - 1, end):             # <<<<<<<<<<<<<<
@@ -7829,7 +7827,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
     for (__pyx_t_14 = ((__pyx_v_start + __pyx_v_n_term_exclude) - 1); __pyx_t_14 < __pyx_t_13; __pyx_t_14+=1) {
       __pyx_v_j = __pyx_t_14;
 
-      /* "calc_dpred.pyx":215
+      /* "calc_dpred.pyx":217
  *         end = assignments[i, 2]
  *         for j in range(start + n_term_exclude - 1, end):
  *             kb = kback[i, j]             # <<<<<<<<<<<<<<
@@ -7840,7 +7838,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
       __pyx_t_11 = __pyx_v_j;
       __pyx_v_kb = (*__Pyx_BufPtrStrided2d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_kback.rcbuffer->pybuffer.buf, __pyx_t_10, __pyx_pybuffernd_kback.diminfo[0].strides, __pyx_t_11, __pyx_pybuffernd_kback.diminfo[1].strides));
 
-      /* "calc_dpred.pyx":216
+      /* "calc_dpred.pyx":218
  *         for j in range(start + n_term_exclude - 1, end):
  *             kb = kback[i, j]
  *             if kb < 0:             # <<<<<<<<<<<<<<
@@ -7850,7 +7848,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
       __pyx_t_15 = (__pyx_v_kb < 0.0);
       if (__pyx_t_15) {
 
-        /* "calc_dpred.pyx":217
+        /* "calc_dpred.pyx":219
  *             kb = kback[i, j]
  *             if kb < 0:
  *                 continue             # <<<<<<<<<<<<<<
@@ -7859,7 +7857,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
  */
         goto __pyx_L5_continue;
 
-        /* "calc_dpred.pyx":216
+        /* "calc_dpred.pyx":218
  *         for j in range(start + n_term_exclude - 1, end):
  *             kb = kback[i, j]
  *             if kb < 0:             # <<<<<<<<<<<<<<
@@ -7868,16 +7866,16 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
  */
       }
 
-      /* "calc_dpred.pyx":218
+      /* "calc_dpred.pyx":220
  *             if kb < 0:
  *                 continue
  *             out[i] += exp(-kb * tau[i])             # <<<<<<<<<<<<<<
  *     return out
  */
-      __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_exp); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 218, __pyx_L1_error)
+      __Pyx_GetModuleGlobalName(__pyx_t_3, __pyx_n_s_exp); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 220, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_3);
       __pyx_t_11 = __pyx_v_i;
-      __pyx_t_2 = PyFloat_FromDouble(((-__pyx_v_kb) * (*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_tau.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_tau.diminfo[0].strides)))); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 218, __pyx_L1_error)
+      __pyx_t_2 = PyFloat_FromDouble(((-__pyx_v_kb) * (*__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_tau.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_tau.diminfo[0].strides)))); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 220, __pyx_L1_error)
       __Pyx_GOTREF(__pyx_t_2);
       __pyx_t_4 = NULL;
       __pyx_t_5 = 0;
@@ -7898,11 +7896,11 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
         __pyx_t_1 = __Pyx_PyObject_FastCall(__pyx_t_3, __pyx_callargs+1-__pyx_t_5, 1+__pyx_t_5);
         __Pyx_XDECREF(__pyx_t_4); __pyx_t_4 = 0;
         __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-        if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 218, __pyx_L1_error)
+        if (unlikely(!__pyx_t_1)) __PYX_ERR(0, 220, __pyx_L1_error)
         __Pyx_GOTREF(__pyx_t_1);
         __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
       }
-      __pyx_t_16 = __pyx_PyFloat_AsDouble(__pyx_t_1); if (unlikely((__pyx_t_16 == ((npy_double)-1)) && PyErr_Occurred())) __PYX_ERR(0, 218, __pyx_L1_error)
+      __pyx_t_16 = __pyx_PyFloat_AsDouble(__pyx_t_1); if (unlikely((__pyx_t_16 == ((npy_double)-1)) && PyErr_Occurred())) __PYX_ERR(0, 220, __pyx_L1_error)
       __Pyx_DECREF(__pyx_t_1); __pyx_t_1 = 0;
       __pyx_t_11 = __pyx_v_i;
       *__Pyx_BufPtrStrided1d(__pyx_t_10calc_dpred_DTYPE_t *, __pyx_pybuffernd_out.rcbuffer->pybuffer.buf, __pyx_t_11, __pyx_pybuffernd_out.diminfo[0].strides) += __pyx_t_16;
@@ -7910,7 +7908,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
     }
   }
 
-  /* "calc_dpred.pyx":219
+  /* "calc_dpred.pyx":221
  *                 continue
  *             out[i] += exp(-kb * tau[i])
  *     return out             # <<<<<<<<<<<<<<
@@ -7920,7 +7918,7 @@ static PyArrayObject *__pyx_pf_10calc_dpred_10compute_max_uptake_bx(CYTHON_UNUSE
   __pyx_r = ((PyArrayObject *)__pyx_v_out);
   goto __pyx_L0;
 
-  /* "calc_dpred.pyx":198
+  /* "calc_dpred.pyx":200
  * 
  * 
  * def compute_max_uptake_bx(cnp.ndarray[DTYPE_t, ndim=2] kback,             # <<<<<<<<<<<<<<
@@ -8094,53 +8092,53 @@ static CYTHON_SMALL_CODE int __Pyx_InitCachedConstants(void) {
   __Pyx_GIVEREF(__pyx_tuple__7);
   __pyx_codeobj__8 = (PyObject*)__Pyx_PyCode_New(4, 0, 0, 13, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__7, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_compute_peptide_uptake, 40, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__8)) __PYX_ERR(0, 40, __pyx_L1_error)
 
-  /* "calc_dpred.pyx":87
+  /* "calc_dpred.pyx":89
  * 
  * 
  * def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
  *                     cnp.ndarray[DTYPE_t, ndim=1] time_points,
  *                     cnp.ndarray[DTYPE_t, ndim=1] kint,
  */
-  __pyx_tuple__9 = PyTuple_Pack(7, __pyx_n_s_lnP, __pyx_n_s_time_points, __pyx_n_s_kint, __pyx_n_s_assignments, __pyx_n_s_n_term_exclude, __pyx_n_s_rates, __pyx_n_s_dpred); if (unlikely(!__pyx_tuple__9)) __PYX_ERR(0, 87, __pyx_L1_error)
+  __pyx_tuple__9 = PyTuple_Pack(7, __pyx_n_s_lnP, __pyx_n_s_time_points, __pyx_n_s_kint, __pyx_n_s_assignments, __pyx_n_s_n_term_exclude, __pyx_n_s_rates, __pyx_n_s_dpred); if (unlikely(!__pyx_tuple__9)) __PYX_ERR(0, 89, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__9);
   __Pyx_GIVEREF(__pyx_tuple__9);
-  __pyx_codeobj__10 = (PyObject*)__Pyx_PyCode_New(5, 0, 0, 7, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__9, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_calculate_dpred, 87, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__10)) __PYX_ERR(0, 87, __pyx_L1_error)
+  __pyx_codeobj__10 = (PyObject*)__Pyx_PyCode_New(5, 0, 0, 7, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__9, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_calculate_dpred, 89, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__10)) __PYX_ERR(0, 89, __pyx_L1_error)
 
-  /* "calc_dpred.pyx":112
+  /* "calc_dpred.pyx":114
  * 
  * 
  * def compute_peptide_uptake_bx(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,             # <<<<<<<<<<<<<<
  *                               cnp.ndarray[DTYPE_t, ndim=2] kback,
  *                               cnp.ndarray[DTYPE_t, ndim=1] tau,
  */
-  __pyx_tuple__11 = PyTuple_Pack(19, __pyx_n_s_residue_rates, __pyx_n_s_kback, __pyx_n_s_tau, __pyx_n_s_assignments, __pyx_n_s_time_points, __pyx_n_s_n_term_exclude, __pyx_n_s_n_peptides, __pyx_n_s_n_times, __pyx_n_s_dpred, __pyx_n_s_i, __pyx_n_s_j, __pyx_n_s_k, __pyx_n_s_start, __pyx_n_s_end, __pyx_n_s_d_ij, __pyx_n_s_r, __pyx_n_s_kb, __pyx_n_s_t, __pyx_n_s_bx_factor); if (unlikely(!__pyx_tuple__11)) __PYX_ERR(0, 112, __pyx_L1_error)
+  __pyx_tuple__11 = PyTuple_Pack(19, __pyx_n_s_residue_rates, __pyx_n_s_kback, __pyx_n_s_tau, __pyx_n_s_assignments, __pyx_n_s_time_points, __pyx_n_s_n_term_exclude, __pyx_n_s_n_peptides, __pyx_n_s_n_times, __pyx_n_s_dpred, __pyx_n_s_i, __pyx_n_s_j, __pyx_n_s_k, __pyx_n_s_start, __pyx_n_s_end, __pyx_n_s_d_ij, __pyx_n_s_r, __pyx_n_s_kb, __pyx_n_s_t, __pyx_n_s_bx_factor); if (unlikely(!__pyx_tuple__11)) __PYX_ERR(0, 114, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__11);
   __Pyx_GIVEREF(__pyx_tuple__11);
-  __pyx_codeobj__12 = (PyObject*)__Pyx_PyCode_New(6, 0, 0, 19, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__11, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_compute_peptide_uptake_bx, 112, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__12)) __PYX_ERR(0, 112, __pyx_L1_error)
+  __pyx_codeobj__12 = (PyObject*)__Pyx_PyCode_New(6, 0, 0, 19, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__11, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_compute_peptide_uptake_bx, 114, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__12)) __PYX_ERR(0, 114, __pyx_L1_error)
 
-  /* "calc_dpred.pyx":167
+  /* "calc_dpred.pyx":169
  * 
  * 
  * def calculate_dpred_bx(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
  *                        cnp.ndarray[DTYPE_t, ndim=1] tau,
  *                        cnp.ndarray[DTYPE_t, ndim=1] time_points,
  */
-  __pyx_tuple__13 = PyTuple_Pack(9, __pyx_n_s_lnP, __pyx_n_s_tau, __pyx_n_s_time_points, __pyx_n_s_kint, __pyx_n_s_kback, __pyx_n_s_assignments, __pyx_n_s_n_term_exclude, __pyx_n_s_rates, __pyx_n_s_dpred); if (unlikely(!__pyx_tuple__13)) __PYX_ERR(0, 167, __pyx_L1_error)
+  __pyx_tuple__13 = PyTuple_Pack(9, __pyx_n_s_lnP, __pyx_n_s_tau, __pyx_n_s_time_points, __pyx_n_s_kint, __pyx_n_s_kback, __pyx_n_s_assignments, __pyx_n_s_n_term_exclude, __pyx_n_s_rates, __pyx_n_s_dpred); if (unlikely(!__pyx_tuple__13)) __PYX_ERR(0, 169, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__13);
   __Pyx_GIVEREF(__pyx_tuple__13);
-  __pyx_codeobj__14 = (PyObject*)__Pyx_PyCode_New(7, 0, 0, 9, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__13, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_calculate_dpred_bx, 167, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__14)) __PYX_ERR(0, 167, __pyx_L1_error)
+  __pyx_codeobj__14 = (PyObject*)__Pyx_PyCode_New(7, 0, 0, 9, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__13, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_calculate_dpred_bx, 169, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__14)) __PYX_ERR(0, 169, __pyx_L1_error)
 
-  /* "calc_dpred.pyx":198
+  /* "calc_dpred.pyx":200
  * 
  * 
  * def compute_max_uptake_bx(cnp.ndarray[DTYPE_t, ndim=2] kback,             # <<<<<<<<<<<<<<
  *                           cnp.ndarray[DTYPE_t, ndim=1] tau,
  *                           cnp.ndarray[ITYPE_t, ndim=2] assignments,
  */
-  __pyx_tuple__15 = PyTuple_Pack(11, __pyx_n_s_kback, __pyx_n_s_tau, __pyx_n_s_assignments, __pyx_n_s_n_term_exclude, __pyx_n_s_n_peptides, __pyx_n_s_out, __pyx_n_s_i, __pyx_n_s_j, __pyx_n_s_start, __pyx_n_s_end, __pyx_n_s_kb); if (unlikely(!__pyx_tuple__15)) __PYX_ERR(0, 198, __pyx_L1_error)
+  __pyx_tuple__15 = PyTuple_Pack(11, __pyx_n_s_kback, __pyx_n_s_tau, __pyx_n_s_assignments, __pyx_n_s_n_term_exclude, __pyx_n_s_n_peptides, __pyx_n_s_out, __pyx_n_s_i, __pyx_n_s_j, __pyx_n_s_start, __pyx_n_s_end, __pyx_n_s_kb); if (unlikely(!__pyx_tuple__15)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_tuple__15);
   __Pyx_GIVEREF(__pyx_tuple__15);
-  __pyx_codeobj__16 = (PyObject*)__Pyx_PyCode_New(4, 0, 0, 11, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__15, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_compute_max_uptake_bx, 198, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__16)) __PYX_ERR(0, 198, __pyx_L1_error)
+  __pyx_codeobj__16 = (PyObject*)__Pyx_PyCode_New(4, 0, 0, 11, 0, CO_OPTIMIZED|CO_NEWLOCALS, __pyx_empty_bytes, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_tuple__15, __pyx_empty_tuple, __pyx_empty_tuple, __pyx_kp_s_calc_dpred_pyx, __pyx_n_s_compute_max_uptake_bx, 200, __pyx_empty_bytes); if (unlikely(!__pyx_codeobj__16)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_RefNannyFinishContext();
   return 0;
   __pyx_L1_error:;
@@ -8651,140 +8649,140 @@ if (!__Pyx_RefNanny) {
   if (PyDict_SetItem(__pyx_d, __pyx_n_s_compute_peptide_uptake, __pyx_t_4) < 0) __PYX_ERR(0, 40, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-  /* "calc_dpred.pyx":91
+  /* "calc_dpred.pyx":93
  *                     cnp.ndarray[DTYPE_t, ndim=1] kint,
  *                     cnp.ndarray[ITYPE_t, ndim=2] assignments,
  *                     int n_term_exclude=1) -> cnp.ndarray:             # <<<<<<<<<<<<<<
  *     """
  *     Main function to compute predicted uptake matrix.
  */
-  __pyx_t_4 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 91, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 93, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
 
-  /* "calc_dpred.pyx":87
+  /* "calc_dpred.pyx":89
  * 
  * 
  * def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
  *                     cnp.ndarray[DTYPE_t, ndim=1] time_points,
  *                     cnp.ndarray[DTYPE_t, ndim=1] kint,
  */
-  __pyx_t_2 = PyTuple_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 87, __pyx_L1_error)
+  __pyx_t_2 = PyTuple_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 89, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_GIVEREF(__pyx_t_4);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_t_4)) __PYX_ERR(0, 87, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_t_4)) __PYX_ERR(0, 89, __pyx_L1_error);
   __pyx_t_4 = 0;
-  __pyx_t_4 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 87, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 89, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
-  if (PyDict_SetItem(__pyx_t_4, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 87, __pyx_L1_error)
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_5calculate_dpred, 0, __pyx_n_s_calculate_dpred, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__10)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 87, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_t_4, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 89, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_5calculate_dpred, 0, __pyx_n_s_calculate_dpred, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__10)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 89, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_3, __pyx_t_2);
   __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_3, __pyx_t_4);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_calculate_dpred, __pyx_t_3) < 0) __PYX_ERR(0, 87, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_calculate_dpred, __pyx_t_3) < 0) __PYX_ERR(0, 89, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
-  /* "calc_dpred.pyx":117
+  /* "calc_dpred.pyx":119
  *                               cnp.ndarray[ITYPE_t, ndim=2] assignments,
  *                               cnp.ndarray[DTYPE_t, ndim=1] time_points,
  *                               int n_term_exclude=1) -> cnp.ndarray:             # <<<<<<<<<<<<<<
  *     """
  *     Absolute uptake (Da) per peptide per time point, with back-exchange.
  */
-  __pyx_t_3 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 117, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 119, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
 
-  /* "calc_dpred.pyx":112
+  /* "calc_dpred.pyx":114
  * 
  * 
  * def compute_peptide_uptake_bx(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,             # <<<<<<<<<<<<<<
  *                               cnp.ndarray[DTYPE_t, ndim=2] kback,
  *                               cnp.ndarray[DTYPE_t, ndim=1] tau,
  */
-  __pyx_t_4 = PyTuple_New(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 112, __pyx_L1_error)
+  __pyx_t_4 = PyTuple_New(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 114, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_GIVEREF(__pyx_t_3);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_t_3)) __PYX_ERR(0, 112, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_4, 0, __pyx_t_3)) __PYX_ERR(0, 114, __pyx_L1_error);
   __pyx_t_3 = 0;
-  __pyx_t_3 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 112, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 114, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
-  if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 112, __pyx_L1_error)
-  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_7compute_peptide_uptake_bx, 0, __pyx_n_s_compute_peptide_uptake_bx, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__12)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 112, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_t_3, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 114, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_7compute_peptide_uptake_bx, 0, __pyx_n_s_compute_peptide_uptake_bx, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__12)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 114, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_2, __pyx_t_4);
   __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_2, __pyx_t_3);
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_compute_peptide_uptake_bx, __pyx_t_2) < 0) __PYX_ERR(0, 112, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_compute_peptide_uptake_bx, __pyx_t_2) < 0) __PYX_ERR(0, 114, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
 
-  /* "calc_dpred.pyx":173
+  /* "calc_dpred.pyx":175
  *                        cnp.ndarray[DTYPE_t, ndim=2] kback,
  *                        cnp.ndarray[ITYPE_t, ndim=2] assignments,
  *                        int n_term_exclude=1) -> cnp.ndarray:             # <<<<<<<<<<<<<<
  *     """
  *     Forward model with back-exchange correction (absolute uptake, Da).
  */
-  __pyx_t_2 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 173, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 175, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
 
-  /* "calc_dpred.pyx":167
+  /* "calc_dpred.pyx":169
  * 
  * 
  * def calculate_dpred_bx(cnp.ndarray[DTYPE_t, ndim=1] lnP,             # <<<<<<<<<<<<<<
  *                        cnp.ndarray[DTYPE_t, ndim=1] tau,
  *                        cnp.ndarray[DTYPE_t, ndim=1] time_points,
  */
-  __pyx_t_3 = PyTuple_New(1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 167, __pyx_L1_error)
+  __pyx_t_3 = PyTuple_New(1); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 169, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_GIVEREF(__pyx_t_2);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_3, 0, __pyx_t_2)) __PYX_ERR(0, 167, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_3, 0, __pyx_t_2)) __PYX_ERR(0, 169, __pyx_L1_error);
   __pyx_t_2 = 0;
-  __pyx_t_2 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 167, __pyx_L1_error)
+  __pyx_t_2 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 169, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
-  if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 167, __pyx_L1_error)
-  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_9calculate_dpred_bx, 0, __pyx_n_s_calculate_dpred_bx, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__14)); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 167, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_t_2, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 169, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_9calculate_dpred_bx, 0, __pyx_n_s_calculate_dpred_bx, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__14)); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 169, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
   __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_4, __pyx_t_3);
   __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_4, __pyx_t_2);
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_calculate_dpred_bx, __pyx_t_4) < 0) __PYX_ERR(0, 167, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_calculate_dpred_bx, __pyx_t_4) < 0) __PYX_ERR(0, 169, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
 
-  /* "calc_dpred.pyx":201
+  /* "calc_dpred.pyx":203
  *                           cnp.ndarray[DTYPE_t, ndim=1] tau,
  *                           cnp.ndarray[ITYPE_t, ndim=2] assignments,
  *                           int n_term_exclude=1) -> cnp.ndarray:             # <<<<<<<<<<<<<<
  *     """
  *     Predicted maximum uptake per peptide (Eq. 8) for a given tau vector:
  */
-  __pyx_t_4 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 201, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyInt_From_int(((int)1)); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 203, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
 
-  /* "calc_dpred.pyx":198
+  /* "calc_dpred.pyx":200
  * 
  * 
  * def compute_max_uptake_bx(cnp.ndarray[DTYPE_t, ndim=2] kback,             # <<<<<<<<<<<<<<
  *                           cnp.ndarray[DTYPE_t, ndim=1] tau,
  *                           cnp.ndarray[ITYPE_t, ndim=2] assignments,
  */
-  __pyx_t_2 = PyTuple_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 198, __pyx_L1_error)
+  __pyx_t_2 = PyTuple_New(1); if (unlikely(!__pyx_t_2)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_2);
   __Pyx_GIVEREF(__pyx_t_4);
-  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_t_4)) __PYX_ERR(0, 198, __pyx_L1_error);
+  if (__Pyx_PyTuple_SET_ITEM(__pyx_t_2, 0, __pyx_t_4)) __PYX_ERR(0, 200, __pyx_L1_error);
   __pyx_t_4 = 0;
-  __pyx_t_4 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 198, __pyx_L1_error)
+  __pyx_t_4 = __Pyx_PyDict_NewPresized(1); if (unlikely(!__pyx_t_4)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_4);
-  if (PyDict_SetItem(__pyx_t_4, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 198, __pyx_L1_error)
-  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_11compute_max_uptake_bx, 0, __pyx_n_s_compute_max_uptake_bx, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__16)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 198, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_t_4, __pyx_n_s_return, __pyx_kp_s_cnp_ndarray) < 0) __PYX_ERR(0, 200, __pyx_L1_error)
+  __pyx_t_3 = __Pyx_CyFunction_New(&__pyx_mdef_10calc_dpred_11compute_max_uptake_bx, 0, __pyx_n_s_compute_max_uptake_bx, NULL, __pyx_n_s_calc_dpred, __pyx_d, ((PyObject *)__pyx_codeobj__16)); if (unlikely(!__pyx_t_3)) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_GOTREF(__pyx_t_3);
   __Pyx_CyFunction_SetDefaultsTuple(__pyx_t_3, __pyx_t_2);
   __Pyx_CyFunction_SetAnnotationsDict(__pyx_t_3, __pyx_t_4);
   __Pyx_DECREF(__pyx_t_2); __pyx_t_2 = 0;
   __Pyx_DECREF(__pyx_t_4); __pyx_t_4 = 0;
-  if (PyDict_SetItem(__pyx_d, __pyx_n_s_compute_max_uptake_bx, __pyx_t_3) < 0) __PYX_ERR(0, 198, __pyx_L1_error)
+  if (PyDict_SetItem(__pyx_d, __pyx_n_s_compute_max_uptake_bx, __pyx_t_3) < 0) __PYX_ERR(0, 200, __pyx_L1_error)
   __Pyx_DECREF(__pyx_t_3); __pyx_t_3 = 0;
 
   /* "calc_dpred.pyx":1

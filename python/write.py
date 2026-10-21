@@ -17,7 +17,8 @@ Inputs:
     filename prefix.
 
 Outputs:
-    .pfact, .tau, .bx_pct.csv, .Dpred, and combined-replicate files,
+    .pfact, .tau, .bx_pct.csv, .Dpred (absolute uptake in daltons),
+    and combined-replicate files,
     depending on which write_* function is called.
 """
 
@@ -320,6 +321,11 @@ def write_fitting_settings(
             f.write(f"DynamX CSV: {dynamix_file}\n")
             f.write(f"State: {dynamix_state or 'Not specified'}\n")
             f.write(f"Normalization method: {dynamix_norm_method} ({norm_labels.get(dynamix_norm_method, 'unknown')})\n")
+            # ExPfact 2 fits absolute uptake throughout; methods 1 and 2 are
+            # rescaled by the exchangeable-amide count before the fit.
+            f.write("Uptake scale fitted: absolute (Da)"
+                    + (" - rescaled from the normalized fraction by N_j\n"
+                       if dynamix_norm_method in ("1", "2") else "\n"))
             if dynamix_norm_method == "1":
                 f.write(f"D2O%: {dynamix_d2o_perc}\n")
             f.write(f"Input time unit: {dynamix_input_time_unit or 'min'}\n")
@@ -356,7 +362,6 @@ def write_fitting_settings(
 
         # Optimizer Section
         f.write("[OPTIMIZER]\n")
-        f.write("Backend: scipy\n")
         f.write(f"Method: {method}\n")
         f.write(f"Tolerance: {tolerance}\n")
         f.write("\n")
@@ -378,8 +383,7 @@ def write_fitting_settings(
             if maxd_source:
                 _src_label = {
                     "file": "MaxD file provided by user",
-                    "last_timepoint": "Last labeled timepoint of dexp (APPROXIMATION; "
-                                      "overestimates tau for protected regions)",
+                    "last_timepoint": "Last labeled timepoint of dexp",
                 }.get(maxd_source, maxd_source)
                 f.write(f"MaxD source: {_src_label}\n")
             f.write(f"Tau lower bound: {tau_lower if tau_lower is not None else 'None'} hr\n")

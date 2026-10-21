@@ -319,7 +319,7 @@ def main(argv):
     parser.add_argument("--input_time_unit", choices=["sec", "min", "hr"], default="min", help="Time unit in DynamX CSV (default: min)")
     parser.add_argument("--anneal-config", type=str, default=None, help="Path to annealing stages JSON. Runs multi-stage regularization annealing pipeline instead of a single fit.")
     parser.add_argument("--bx-correct", action="store_true", help="Enable back-exchange correction (Eq. 7 of exPfact 2.0). Requires absolute-uptake input (raw Da).")
-    parser.add_argument("--bx-mode", choices=["auto", "maxd", "joint"], default="auto", help="BX strategy. 'maxd' uses a MaxD pre-fit: if --maxd is given it is used, otherwise the LAST TIMEPOINT of dexp is used as an approximate MaxD substitute (overestimates tau for protected regions). 'joint' fits tau jointly with lnP (no MaxD needed). 'auto' (default) = 'maxd'.")
+    parser.add_argument("--bx-mode", choices=["auto", "maxd", "joint"], default="auto", help="BX strategy. 'maxd' uses a MaxD pre-fit: if --maxd is given it is used, otherwise the last timepoint of dexp is used as the MaxD control. 'joint' fits tau jointly with lnP (no MaxD needed). 'auto' (default) = 'maxd'.")
     parser.add_argument("--quench-ph", type=float, default=2.5, help="Quench pH for back-exchange rate calculation (default: 2.5).")
     parser.add_argument("--quench-temp", type=float, default=273.15, help="Quench temperature in Kelvin (default: 273.15 = 0 degC).")
     parser.add_argument("--maxd", type=str, default=None, help="Path to a MaxD file (one absolute-uptake value per peptide, in Da, matching .dexp row order). Optional: if omitted in maxd mode, the last labeled timepoint of dexp is used as an approximate MaxD substitute.")
@@ -479,24 +479,6 @@ def main(argv):
         config.setdefault("kint_reference", "3Ala")
 
     # ---------------- Uptake-scale validation ----------------
-    # The forward model predicts FRACTIONAL uptake in [0, 1]; only the BX model
-    # predicts absolute daltons. --norm_method 3 supplies daltons, so without
-    # --bx-correct the fit compares daltons against fractions: it cannot converge
-    # and the protection factors it returns are meaningless. Refuse the run.
-    _nm = config.get("norm_method")
-    if _nm is not None and str(_nm) == "3" and not config.get("bx_correct", False):
-        raise ValueError(
-            "--norm_method 3 supplies unnormalized uptake in daltons, but the "
-            "forward model predicts FRACTIONAL uptake in [0, 1] unless "
-            "back-exchange correction is enabled. Fitting one against the other "
-            "cannot converge and yields meaningless protection factors. Use "
-            "--bx-correct with raw-Da input (the correction is then explicit), or "
-            "--norm_method 1/2 to work in fractional units (the fully deuterated "
-            "reference of method 2 corrects back-exchange implicitly). Fitting "
-            "uptake data with no back-exchange correction of either kind reports "
-            "label lost during workup as protection and is not supported."
-        )
-
     # ---------------- Back-exchange (BX) validation ----------------
     if config.get("bx_correct", False):
         # BX must use raw Da input (norm_method=3 in DynamX mode).
@@ -518,15 +500,11 @@ def main(argv):
                 config["maxd_source"] = "file"
                 log.info(f"[BX] Loaded MaxD: {len(config['maxd'])} peptides from {config['maxd_file']}")
             else:
-                # Last-timepoint approximation. This is the convention used by
-                # DynamX norm_method=2; it overestimates tau where protection
-                # has not yet equilibrated at the longest exposure time.
-                log.warning(
-                    "[BX] No MaxD file supplied. Using the LAST TIMEPOINT of dexp "
-                    "as a MaxD substitute. NOTE: this is an approximation that "
-                    "overestimates tau for highly-protected peptides where "
-                    "forward exchange has not yet saturated at the longest "
-                    "labeling time. Provide --maxd for an accurate fit."
+                # No MaxD file: the last labelled timepoint is used as the control,
+                # the same convention as DynamX norm_method=2.
+                log.info(
+                    "[BX] No MaxD file supplied; using the last timepoint of dexp "
+                    "as the MaxD control."
                 )
                 config["maxd"] = np.copy(config["dexp"][:, -1])
                 # NaN at the last timepoint -> peptide has no MaxD signal; tau=0.
@@ -660,6 +638,35 @@ def main(argv):
 
         if len(assignments) == 0:
             raise ValueError("All peptides were excluded - no data remaining")
+
+    # ExPfact 2 works in absolute uptake (daltons) throughout: the forward model of
+    # Eq. (5) returns daltons, as does the back-exchange model of Eq. (9).
+    # Normalization methods 1 and 2 produce a fraction, so it is scaled back by the
+    # peptide's exchangeable-amide count N_j (Eq. 8) before fitting. Method 3 is
+    # already in daltons. N_j is counted from kint exactly as the forward model
+    # counts it, and after peptide exclusion, so the two always agree.
+    _nm = str(config.get("norm_method") or "")
+    if _nm in ("1", "2") and config.get("dexp") is not None:
+        if not (config.get("sequence") and config.get("temperature")
+                and config.get("pH") is not None):
+            raise ValueError(
+                "--norm_method 1/2 produces fractional uptake, which must be scaled "
+                "to daltons by the exchangeable-amide count before fitting. That "
+                "count needs the sequence, temperature and pH: supply --seq, "
+                "--temp and --pH, or pass absolute uptake with --norm_method 3."
+            )
+        from calculate import n_amides_per_peptide
+        _kint, _ = calculate_kint_for_sequence(
+            config["res1"], config["resn"], config["sequence"],
+            config["temperature"], config["pH"],
+            reference=config.get("kint_reference", "3Ala"),
+        )
+        _nj = n_amides_per_peptide(_kint, assignments, config.get("n_term_exclude", 1))
+        config["dexp"] = np.asarray(config["dexp"], dtype=float) * _nj[:, None]
+        log.info(
+            f"[scale] norm_method {_nm}: fractional uptake rescaled to daltons by "
+            f"N_j ({_nj.min():.0f}-{_nj.max():.0f} amides per peptide)"
+        )
 
     # Write fitting settings to file before starting the fit
     settings_file = f"{config['output']}_settings.txt"

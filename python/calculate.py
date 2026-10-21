@@ -39,6 +39,25 @@ TAU_LOWER_BOUND = 1e-4
 TAU_UPPER_BOUND = 10.0
 
 
+def n_amides_per_peptide(kint, assignments, n_term_exclude: int = 1):
+    """Exchangeable amides per peptide, counted exactly as the forward model does.
+
+    Mirrors the loop in calc_dpred.compute_peptide_uptake: residues are counted
+    from ``start + n_term_exclude - 1`` to ``end``, skipping anything the
+    intrinsic rate marks non-exchangeable (prolines, and the N-terminal amide).
+    This is the N_j of Eqs. (5) and (8), and is what converts a normalized
+    uptake fraction back to daltons.
+    """
+    kint = np.asarray(kint, dtype=float)
+    assignments = np.asarray(assignments)
+    out = np.zeros(len(assignments), dtype=float)
+    for i, ass in enumerate(assignments):
+        start, end = int(ass[1]), int(ass[2])
+        out[i] = sum(1 for j in range(start + n_term_exclude - 1, end)
+                     if j < len(kint) and kint[j] >= 0)
+    return out
+
+
 def calculate_rms(dpred: np.ndarray, dexp: np.ndarray, nj: int, weights: Optional[np.ndarray] = None) -> float:
     """
     Calculate the weighted residual mean square between predicted and

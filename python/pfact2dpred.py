@@ -139,7 +139,7 @@ def run_pfact2dpred(
     """
     log.info("Running pfact2dpred")
     if absolute:
-        log.info("Output mode: absolute deuterium counts")
+        log.info("Output mode: absolute deuterium counts (Da) - the model's native scale")
     else:
         log.info("Output mode: normalized (0-1) fractional uptake")
 
@@ -165,9 +165,10 @@ def run_pfact2dpred(
             )
         kback = build_kback_matrix(sequence, assignments, quench_temp, quench_pH)
 
-    # Calculate n_amides once if absolute mode is requested (non-BX path only)
+    # The forward model returns absolute uptake (Da). n_amides is therefore
+    # needed only to divide it back down when fractional output is requested.
     n_amides = None
-    if absolute and not bx_on:
+    if not absolute and not bx_on:
         n_amides = calculate_n_amides(assignments, kint, n_term_exclude)
         log.info(f"Calculated exchangeable amides: min={n_amides.min():.0f}, max={n_amides.max():.0f}, mean={n_amides.mean():.1f}")
 
@@ -182,8 +183,11 @@ def run_pfact2dpred(
             )
         else:
             dpred = calculate_dpred(pfact, times, kint, assignments, n_term_exclude)
-            if absolute:
-                dpred = dpred * n_amides[:, np.newaxis]
+            if not absolute and n_amides is not None:
+                # model output is already in Da; divide for 0-1 output
+                with np.errstate(divide="ignore", invalid="ignore"):
+                    dpred = np.where(n_amides[:, np.newaxis] > 0,
+                                     dpred / n_amides[:, np.newaxis], 0.0)
 
         write_dpred(outfile, dpred, times, eps)
         outfiles.append(f"{outfile}.Dpred")

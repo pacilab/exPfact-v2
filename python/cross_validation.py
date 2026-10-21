@@ -225,5 +225,17 @@ if __name__ == '__main__':
         res1 = 1
         resn = len(seq)
 
+    # ExPfact 2 fits absolute uptake (daltons). Normalization methods 1 and 2
+    # return a fraction, so it is scaled by the peptide's exchangeable-amide
+    # count N_j before fitting, exactly as exPfact.py does; otherwise the fit
+    # would compare a fraction against a model that predicts daltons.
+    if str(getattr(opts, "norm_method", "") or "") in ("1", "2"):
+        from calculate import n_amides_per_peptide
+        _kint, _ = calculate_kint_for_sequence(res1, resn, seq, temp, pH)
+        _nj = n_amides_per_peptide(_kint, np.asarray(ass), 1)
+        dexp = np.asarray(dexp, dtype=float) * _nj[:, None]
+        log.info(f"[scale] norm_method {opts.norm_method}: fractional uptake rescaled "
+                 f"to daltons by N_j ({_nj.min():.0f}-{_nj.max():.0f} amides per peptide)")
+
     log.info("Running cross-validation on input data.")
     cross_validate(dexp, time_points, ass, lambdas, pH, temp, seq, res1, resn)

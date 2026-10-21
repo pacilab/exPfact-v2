@@ -302,8 +302,10 @@ def interpolate_dexp(
                 n_interpolated += 1
             interp_mask[i, idx] = True
 
-        # Clamp all filled values to [0, 1]
-        filled[i, nan_idx] = np.clip(filled[i, nan_idx], 0.0, 1.0)
+        # Uptake is non-negative, but its upper bound is the peptide's amide
+        # count, not 1: ExPfact 2 works in daltons throughout. Clamping at 1
+        # here would destroy absolute-uptake data, so only the floor is applied.
+        filled[i, nan_idx] = np.clip(filled[i, nan_idx], 0.0, None)
 
     # Import logger here to avoid circular imports at module level
     from logger import log
@@ -406,8 +408,11 @@ def fill_dexp_kinetic_1phase(
         t_valid = times[valid_mask]
         y_valid = row[valid_mask]
 
-        # A is bounded to [0, a_upper_cap] (default 1.0 — fractional uptake).
-        a_upper = float(a_upper_cap)
+        # A is the plateau uptake, bounded below by what was actually observed.
+        # The default cap of 1.0 suits fractional data; uptake in daltons runs to
+        # the peptide's amide count, so the cap is lifted to the observed maximum
+        # whenever the data exceed it rather than silently truncating the fit.
+        a_upper = max(float(a_upper_cap), float(np.nanmax(y_valid)) * 1.05)
 
         # Initial guess for A: max observed, clipped to a_upper.
         a0 = min(max(float(np.nanmax(y_valid)), 1e-6), a_upper)
@@ -650,37 +655,8 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
 
     # --- OPTIMIZER ---
     opt = raw.get("OPTIMIZER", {})
-    backend = opt.get("Backend", "scipy")
-    use_torch = (backend == "pytorch")
-
-    method = "L-BFGS-B"
-    tolerance = 1e-8
-    torch_opts = {}
-
-    if use_torch:
-        torch_opts = {}
-        for setting_key, dict_key in [
-            ("Device", "device"),
-            ("n_outer", "n_outer"),
-            ("L", "L"),
-            ("lr", "lr"),
-            ("eta", "eta"),
-            ("grad_clip_value", "grad_clip_value"),
-            ("gamma schedule", "gamma_schedule"),
-        ]:
-            val = opt.get(setting_key)
-            if val is not None and val != "default":
-                # Try to convert numeric values
-                try:
-                    torch_opts[dict_key] = int(val)
-                except ValueError:
-                    try:
-                        torch_opts[dict_key] = float(val)
-                    except ValueError:
-                        torch_opts[dict_key] = val
-    else:
-        method = opt.get("Method", "L-BFGS-B")
-        tolerance = float(opt.get("Tolerance", "1e-8"))
+    method = opt.get("Method", "L-BFGS-B")
+    tolerance = float(opt.get("Tolerance", "1e-8"))
 
     # --- BOUNDS ---
     bounds = raw.get("BOUNDS", {})
@@ -719,8 +695,6 @@ def read_fitting_settings(settings_file: Union[str, Path]) -> Dict[str, Any]:
         "random_search_steps": random_search_steps,
         "perturb_std": perturb_std,
         "perturb_dist": perturb_dist,
-        "use_torch": use_torch,
-        "torch_opts": torch_opts,
         "method": method,
         "tolerance": tolerance,
         "lower_bound": lower_bound,
@@ -892,6 +866,10 @@ def read_dynamix(
         normalization applied). Multiplying a fitted fraction by this value
         reverses the normalization exactly — unlike the theoretical
         exchangeable-amide count (N_ex), which ignores back-exchange loss.
+
+        Note that ExPfact 2 fits absolute uptake: methods 1 and 2 return a
+        fraction here, and exPfact.py rescales it by N_j (Eq. 8) before
+        fitting, so the value fitted is in daltons either way.
     """
     import pandas as pd
 
