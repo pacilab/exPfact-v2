@@ -23,6 +23,7 @@ writing/
 config/
 .*
 !.gitignore
+!.gitkeep
 !.github/
 # WebApp
 webApp/backend/expfact.db
