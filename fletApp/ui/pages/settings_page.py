@@ -7,7 +7,7 @@ LICENSE file at the project root for the full license text.
 
 Description:
     Edits config/settings.json (results/logs folders, ln P bounds, default
-    optimizer, kint reference) with auto-save, like the PyQt SettingsTab.
+    optimizer, kint reference) with auto-save.
 """
 
 from __future__ import annotations
@@ -26,7 +26,7 @@ from ui.widgets import FileField, NumberField, Select, _safe_update, about_card,
 class SettingsPage:
     nav_label = "Settings"
     title = "Settings"
-    subtitle = "Shared with the classic GUI · saved automatically to config/settings.json"
+    subtitle = "Saved automatically to config/settings.json"
     icon = ft.Icons.SETTINGS_OUTLINED
     selected_icon = ft.Icons.SETTINGS
     pinned_bottom = True
@@ -34,6 +34,7 @@ class SettingsPage:
     def __init__(self, app):
         self.app = app
         self._save_gen = 0
+        self._saved_gen = 0     # the _save_gen whose values are on disk
         self._loading = True
         s = app.settings
         self.results = FileField(app, "Results directory", mode="dir", value=s.get("results_dir"),
@@ -57,8 +58,9 @@ class SettingsPage:
         body = ft.Column([
             section("Output paths", ft.Icons.FOLDER_OUTLINED, [
                 self.results.control, self.logs.control,
-                ft.Text("Relative paths are resolved against the project root. Scripts run with the results "
-                        "directory as their working directory.", size=14, color=C.ON_SURFACE_VARIANT)]),
+                ft.Text("Relative paths are resolved against the project root. Scripts run in the results "
+                        "directory; a fit runs in its own folder inside it.", size=14,
+                        color=C.ON_SURFACE_VARIANT)]),
             section("ln P bounds", ft.Icons.HEIGHT, [ft.Row([self.lower.control, self.upper.control]),
                                                      self.bounds_err,
                                                      ft.Text("Passed to exPfact.py as --lower-bound / --upper-bound.",
@@ -139,7 +141,13 @@ class SettingsPage:
         if gen == self._save_gen:
             self._save_now()
 
+    def on_app_close(self):
+        """Write an edit still waiting for the debounce before the window closes."""
+        if self._save_gen != self._saved_gen:
+            self._save_now()
+
     def _save_now(self):
+        self._saved_gen = self._save_gen
         try:
             lower, upper = float(self.lower.value), float(self.upper.value)
         except ValueError:

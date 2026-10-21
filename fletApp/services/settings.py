@@ -6,20 +6,23 @@ Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
 LICENSE file at the project root for the full license text.
 
 Description:
-    Reads and writes config/settings.json under the project root, with the
-    same keys and defaults as the PyQt GUI, so both front-ends share one
-    settings file. GUI-only preferences of this app (theme mode, rail state)
-    are stored under the "flet_ui" key, which the PyQt GUI ignores.
+    Reads and writes config/settings.json under the project root. GUI-only
+    preferences of this app (theme mode, rail state, palette) are stored
+    under the "flet_ui" key.
 
-    Writes are atomic (temporary file + rename), so a crash mid-write never
-    leaves a truncated file. A file that cannot be parsed is copied to
-    settings.json.bak and is not overwritten until the user saves a change
-    (load_error says why); values of the wrong type fall back to defaults.
+    Writes are atomic (a temporary file of its own + rename), so a crash
+    mid-write never leaves a truncated file and two windows never publish
+    each other's half-written file. A file that cannot be parsed is copied
+    to settings.json.bak and is not overwritten until the user saves a
+    change (load_error says why); meanwhile GUI preferences are kept in
+    settings.ui-pending.json and merged back in. Values of the wrong type
+    fall back to defaults.
 """
 
 import json
 import os
 import shutil
+import tempfile
 from typing import Any, Dict, List, Optional
 
 from services.paths import PROJECT_ROOT
@@ -59,6 +62,8 @@ class Settings:
         self.project_root = project_root
         self.config_dir = os.path.join(project_root, "config")
         self.config_file = os.path.join(self.config_dir, "settings.json")
+        # GUI preferences changed while a bad settings file is protected
+        self.ui_pending_file = os.path.join(self.config_dir, "settings.ui-pending.json")
         self._data: Dict[str, Any] = {}
         self.load_error: Optional[str] = None   # why the file on disk was not used
         self.ignored: List[str] = []            # keys whose stored value had the wrong type
@@ -90,17 +95,46 @@ class Settings:
                                    + (f" and the file was copied to {backup}" if backup else "") + ".")
                 self._protect_file = True
         self._data = data
+        pending = self._read_ui_pending()
+        if pending:
+            self._data.setdefault("flet_ui", {}).update(pending)
+            if not self._protect_file:
+                self.save()   # merged into a good file: the side file is no longer needed
+
+    def _read_ui_pending(self) -> Dict[str, Any]:
+        try:
+            with open(self.ui_pending_file, "r", encoding="utf-8") as f:
+                pending = json.load(f)
+            return pending if isinstance(pending, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def _write_atomic(self, path: str, data: Any) -> None:
+        fd, tmp = tempfile.mkstemp(dir=os.path.dirname(path), prefix=os.path.basename(path) + ".",
+                                   suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as f:
+                json.dump(data, f, indent=4)
+            os.replace(tmp, path)
+        except BaseException:
+            try:
+                os.remove(tmp)
+            except OSError:
+                pass
+            raise
 
     def save(self, force: bool = False) -> None:
         """Atomic write. A file that failed to load is kept until a deliberate (*force*) save."""
         if self._protect_file and not force:
             return
         os.makedirs(self.config_dir, exist_ok=True)
-        tmp = self.config_file + ".tmp"
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(self._data, f, indent=4)
-        os.replace(tmp, self.config_file)
+        self._write_atomic(self.config_file, self._data)
         self._protect_file = False
+        if os.path.exists(self.ui_pending_file):
+            try:
+                os.remove(self.ui_pending_file)   # its preferences are in _data, now on disk
+            except OSError:
+                pass
 
     def get(self, key: str, default: Any = None) -> Any:
         return self._data.get(key, DEFAULT_SETTINGS.get(key, default))
@@ -123,7 +157,12 @@ class Settings:
 
     def ui_set(self, key: str, value: Any) -> None:
         self._data.setdefault("flet_ui", {})[key] = value
-        self.save()
+        if self._protect_file:
+            # the bad settings file stays untouched; keep the preference beside it
+            os.makedirs(self.config_dir, exist_ok=True)
+            self._write_atomic(self.ui_pending_file, self._data["flet_ui"])
+        else:
+            self.save()
 
     # -- Resolved paths and typed accessors ----------------------------------
     def _resolve(self, key: str) -> str:
