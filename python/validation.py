@@ -53,6 +53,9 @@ def validate_assignments(assignments: np.ndarray, seq_len: Optional[int] = None,
     Every peptide must satisfy 1 <= start <= end <= len(sequence), and its
     window must keep at least one residue after the N-terminal exclusion.
     """
+    if int(n_term_exclude) != n_term_exclude or n_term_exclude < 0:
+        # the uptake kernel indexes residues from start + n_term_exclude - 1 without bounds checks
+        raise InputError(f"The N-terminal exclusion must be a whole number >= 0; got {n_term_exclude}.")
     ass = np.asarray(assignments)
     if ass.size == 0:
         raise InputError("The assignments file lists no peptides.")
