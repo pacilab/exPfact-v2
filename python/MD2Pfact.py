@@ -59,6 +59,19 @@ def hydrogen_bonds_smooth_function(dist: np.ndarray) -> np.ndarray:
 def evaluate_pfact(Nc: float, Nh: float, A: float = 0.35, B: float = 2.00) -> float:
     return A * Nc + B * Nh
 
+# Protonation and disulfide variants used by MD force fields (CHARMM, Amber)
+MD_RESIDUE_ALIASES = {"HSD": "H", "HSE": "H", "HSP": "H", "HID": "H", "HIE": "H", "HIP": "H",
+                      "CYX": "C", "CYM": "C", "ASH": "D", "GLH": "E", "LYN": "K", "HYP": "P"}
+
+
+def _one_letter(resname: str):
+    """One-letter code of a residue name, or None when it has none."""
+    name = resname.upper()
+    if name in MD_RESIDUE_ALIASES:
+        return MD_RESIDUE_ALIASES[name]
+    return IUPACData.protein_letters_3to1.get(name.capitalize())
+
+
 def calculate_pfact_from_trajectory(
     PDB: str,
     DCD: str,
@@ -93,6 +106,11 @@ def calculate_pfact_from_trajectory(
         for res in protein.select_atoms(f"segid {chain}").residues:
             keys.append((chain, int(res.resnum)))
             resnames.append(res.resname)
+    letters = [_one_letter(rn) for rn in resnames]
+    unknown = sorted({rn for rn, l in zip(resnames, letters) if l is None})
+    if unknown:
+        raise ValueError(f"Residue name(s) with no one-letter code: {', '.join(unknown)}. "
+                         f"Rename them in the PDB (e.g. to the standard amino acid) and rerun.")
     first_of_chain = {}
     for chain, r in keys:
         first_of_chain.setdefault(chain, r)
@@ -129,7 +147,8 @@ def calculate_pfact_from_trajectory(
     if failed:
         shown = ", ".join(f"{c}:{r}" for c, r in sorted(failed)[:20])
         print(f"Warning: {len(failed)} residue(s) could not be evaluated and are left as NaN "
-              f"(written as -1 in .pfact): {shown}{' ...' if len(failed) > 20 else ''}")
+              f"(also in .pfact, so exPfact.py and pfact2dpred.py refuse the file until they are resolved): "
+              f"{shown}{' ...' if len(failed) > 20 else ''}")
 
     p_all = np.array(pfact, dtype=float)
     p_avg = np.mean(p_all, axis=0)
@@ -150,15 +169,15 @@ def calculate_pfact_from_trajectory(
     for chain in chains:
         rows = [k for k, (c, _) in enumerate(keys) if c == chain]
         stem = f"{OUT}_{chain}" if multi else OUT
-        seq = "".join(IUPACData.protein_letters_3to1.get(
-            resnames[k].capitalize() if resnames[k] not in ("HSD", "HSE", "HSP") else "His", "X")
-            for k in rows)
+        seq = "".join(letters[k] for k in rows)
         with open(f"{stem}.seq", "w") as f:
             f.write(seq)
         with open(f"{stem}.pfact", "w") as f:
             for pos, k in enumerate(rows, 1):
-                v = p_avg[k]
-                f.write(f"{pos} {(-1.0 if (non_exch[k] or not np.isfinite(v)) else v):.4f}\n")
+                # -1 marks non-exchangeable; a failed residue stays nan rather than
+                # posing as non-exchangeable
+                v = -1.0 if non_exch[k] else p_avg[k]
+                f.write(f"{pos} {v:.4f}\n" if np.isfinite(v) else f"{pos} nan\n")
         print(f"Wrote {stem}.pfact and {stem}.seq ({len(rows)} residues, chain {chain or '-'})")
 
     return keys, p_avg, p_std, p_all
