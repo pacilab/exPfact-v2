@@ -102,10 +102,23 @@ def _build_expfact_cmd(config: dict, stage: dict, stage_idx: int,
         "--ncores",         str(config.get("ncores", 1)),
         "--n-term-exclude", str(config.get("n_term_exclude", 1)),
         "--tol",            str(config.get("tol", 1e-8)),
-        "--lower-bound",    str(config.get("lower_bound", 1e-5)),
-        "--upper-bound",    str(config.get("upper_bound", 20.0)),
         "--method",         config.get("method", "L-BFGS-B"),
+        "--kint-reference", config.get("kint_reference", "3Ala"),
     ]
+    # Bounds left unset (None) fall back to exPfact.py's own defaults.
+    if config.get("lower_bound") is not None:
+        cmd += ["--lower-bound", str(config["lower_bound"])]
+    if config.get("upper_bound") is not None:
+        cmd += ["--upper-bound", str(config["upper_bound"])]
+    # Fit-affecting options of the single-stage path, carried to every stage.
+    if config.get("weights"):
+        cmd += ["--weights", str(config["weights"])]
+    if config.get("interpolate"):
+        cmd += ["--interpolate"]
+    if config.get("kinetic_fill"):
+        cmd += ["--kinetic-fill"]
+    if config.get("seed") is not None:
+        cmd += ["--seed", str(int(config["seed"]) + stage_idx)]
 
     # Input files: DynamX or legacy
     if config.get("dynamix"):
@@ -117,9 +130,13 @@ def _build_expfact_cmd(config: dict, stage: dict, stage_idx: int,
             cmd += ["--d2o_perc", str(config["d2o_perc"])]
         if config.get("input_time_unit"):
             cmd += ["--input_time_unit", config["input_time_unit"]]
+        if config.get("dynamix_format"):
+            cmd += ["--dynamix-format", config["dynamix_format"]]
     else:
         if config.get("dexp"):
             cmd += ["--dexp", config["dexp"]]
+        if config.get("dexp_scale"):
+            cmd += ["--dexp-scale", config["dexp_scale"]]
         if config.get("ass"):
             cmd += ["--ass", config["ass"]]
 
