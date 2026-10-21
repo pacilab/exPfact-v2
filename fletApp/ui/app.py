@@ -18,6 +18,7 @@ import asyncio
 import logging
 import os
 import traceback
+import weakref
 from typing import List, Optional, Sequence
 
 import flet as ft
@@ -33,6 +34,42 @@ from ui.widgets import _safe_update
 log = logging.getLogger("expfact.gui")
 
 APP_TITLE = "ExPfact 2"
+
+# Every open window (one per browser session in --web mode). The event loop has a
+# single exception handler, so it routes each failed task to the App it belongs to.
+_LIVE_APPS: "weakref.WeakSet[App]" = weakref.WeakSet()
+
+
+def _route_task_error(loop, context) -> None:
+    """Loop exception handler: report a failed background task in its own window."""
+    def current_page():
+        try:
+            return ft.context.page
+        except Exception:
+            return None
+
+    # The failed task's (or callback's) own context says which window it belongs
+    # to; the ambient context may be another window's. On Python 3.12+ the loop
+    # may already run this handler inside that context, which cannot be entered
+    # twice; then the ambient page is the task's own.
+    page = None
+    thing = context.get("task") or context.get("future") or context.get("handle")
+    if thing is not None and hasattr(thing, "get_context"):
+        try:
+            page = thing.get_context().run(current_page)
+        except RuntimeError:   # that context is the one already running
+            page = current_page()
+    else:
+        page = current_page()
+    apps = list(_LIVE_APPS)
+    targets = [a for a in apps if a.page is page] if page is not None else []
+    if not targets and len(apps) == 1:
+        targets = apps            # the desktop app: there is only one window
+    if not targets:
+        log.error(f"[GUI] background task (no window): {context.get('message')} {context.get('exception')!r}")
+        return
+    for app in targets:
+        app._on_task_error(loop, context)
 
 
 def safe_file_name(name: str) -> str:
@@ -74,8 +111,11 @@ class App:
         page.window.prevent_close = True
         page.window.on_event = self._on_window_event
         page.on_error = self._on_client_error
+        _LIVE_APPS.add(self)
         try:
-            asyncio.get_running_loop().set_exception_handler(self._on_task_error)
+            loop = asyncio.get_running_loop()
+            if loop.get_exception_handler() is not _route_task_error:
+                loop.set_exception_handler(_route_task_error)
         except RuntimeError:
             pass
 
@@ -322,6 +362,13 @@ class App:
                                       yes="Stop and quit"):
                 return
             await self.runner.stop_and_wait()
+        for p in self.pages:
+            hook = getattr(p, "on_app_close", None)
+            if hook:
+                try:
+                    hook()
+                except Exception as exc:   # closing must not be blocked by a page
+                    log.error(f"[GUI] {type(p).__name__}.on_app_close: {exc}")
         await self.page.window.destroy()
 
     def _report_error(self, where: str, detail: str) -> None:

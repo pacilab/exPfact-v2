@@ -57,9 +57,9 @@ class _Panel:
         try:
             await self.load(gen)
         except Exception as exc:   # every failure ends the spinner and is shown, never swallowed
-            self._end_busy()
             if gen != self._gen:
-                return
+                return   # a newer load owns the spinner and the panel
+            self._end_busy()
             msg = str(exc) if isinstance(exc, api.DiveError) else f"{type(exc).__name__}: {exc}"
             try:
                 self.show_error(msg)

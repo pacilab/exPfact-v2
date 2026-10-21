@@ -242,10 +242,10 @@ class _Section:
         try:
             await fn(gen, *args)
         except Exception as exc:   # every failure stops progress loops and is shown, never swallowed
+            if gen != self._gen:
+                return   # a newer request owns the progress loop and the panel
             if hasattr(self, "_loading"):
                 self._loading = False
-            if gen != self._gen:
-                return
             msg = str(exc) if isinstance(exc, api.DiveError) else f"{type(exc).__name__}: {exc}"
             if not isinstance(exc, api.DiveError):
                 self.ctx.app.console.write(f"DIVE section failed: {msg}", "err")
