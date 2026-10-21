@@ -257,8 +257,9 @@ def interpolate_dexp(
       time point are clamped to the last measured value (conservative
       plateau assumption).  NaN values *before* the first valid point
       are clamped to the first measured value.
-    * **Clamping** — All interpolated values are clipped to [0, 1] to
-      respect the physical bounds of fractional deuterium uptake.
+    * **Clamping** — Interpolated values are clipped at 0 from below only;
+      uptake in Da runs up to the peptide's amide count, so there is no
+      upper clip.
     * **Skip condition** — Peptides with fewer than 2 valid (non-NaN)
       points are left untouched; the existing NaN-masking in the cost
       function will handle them.
@@ -376,11 +377,13 @@ def fill_dexp_kinetic_1phase(
 
         y(t) = A * (1 - exp(-k * t))
 
-    where A is the fractional plateau uptake (physically bounded to [0, 1])
+    where A is the plateau uptake (a fraction or Da, the scale of *dexp*)
     and k is the effective exchange rate.
 
     When *kint* and *assignments* are provided the fit is physically constrained:
-      - A is bounded to [0, 1] (fractional deuterium uptake cannot exceed 1).
+      - A is bounded to [0, a_upper], where a_upper is a_upper_cap (1 for
+        fractional data), lifted to 1.05 x the largest observed value when the
+        data exceed it (uptake in Da).
       - k is bounded to [0, kint_avg] where kint_avg is the mean intrinsic
         exchange rate of exchangeable residues in the peptide.  This enforces
         the HDX constraint that the observed rate cannot exceed the intrinsic
@@ -400,8 +403,9 @@ def fill_dexp_kinetic_1phase(
         Peptide assignment array of shape (n_peptides, 3): [index, start, end]
         with 1-based residue numbers.
     a_upper_cap : float, optional
-        Hard ceiling for A. Default is 1.0 (physically correct for normalized
-        fractional uptake data). Increase only if dexp holds absolute Da values.
+        Ceiling for A when the data stay below it. Default is 1.0 (fractional
+        uptake); for data above it (Da) the ceiling is lifted automatically to
+        1.05 x the peptide's largest observed value.
     maxfev : int, optional
         Maximum number of function evaluations for the non-linear fit.
 

@@ -27,7 +27,8 @@ Outputs:
     <output_prefix>.seq         - protein sequence
     <output_prefix>_meta.txt    - experiment metadata (protein/state/T/pH/D2O%)
     <output_prefix>.ass         - peptide assignment file
-    <output_prefix>.dexp        - uptake file (fractional 0-1, or absolute Da if --norm-method none)
+    <output_prefix>.dexp        - uptake file (absolute Da by default; fractional 0-1 with
+                                  --norm-method theoretical or empirical)
     <output_prefix>.envelope    - isotopic envelope data (when available)
 """
 
@@ -423,8 +424,8 @@ def write_ass_and_dexp_files(hxms_data: HxmsData, output_prefix: str, coverage_t
 def main():
     parser = argparse.ArgumentParser(
         description="Convert HXMS file to ExPfact input files. "
-                    "By default converts absolute deuteron counts (HXMS) to fractional uptake 0-1 (ExPfact); "
-                    "use --norm-method none to keep raw absolute Da uptake."
+                    "By default keeps the absolute deuteron uptake in Da, the scale ExPfact 2 fits; "
+                    "--norm-method theoretical or empirical writes fractional 0-1 uptake instead."
     )
     parser.add_argument("hxms_file", type=str, help="Path to the input HXMS file.")
     parser.add_argument("output_prefix", type=str, help="Prefix for output files.")

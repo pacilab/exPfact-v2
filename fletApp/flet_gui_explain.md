@@ -35,8 +35,8 @@ python main.py                     # desktop window
 python main.py --web               # same app in the browser
 ```
 
-The window opens at 1480 × 920 (minimum 1100 × 680). The working directory becomes the **results directory** from
-Settings, so every script the app starts writes its files there.
+The window opens at 1480 × 920 (minimum 1100 × 680). Scripts run in the **results directory** from Settings and
+write their files there; a fit runs in its own folder inside it, `results/<prefix>/`.
 
 ---
 
@@ -755,10 +755,10 @@ Each tool lists its output files after it runs (§2.4).
 
 ## 15. Settings
 
-"Shared with the classic GUI · saved automatically to config/settings.json".
+"Saved automatically to config/settings.json".
 
 - **Output paths** — **Results directory** and **Logs directory** (relative paths are resolved against the project
-  root; scripts run with the results directory as their working directory).
+  root; scripts run in the results directory, and a fit in its own folder inside it).
 - **ln P bounds** — lower and upper bound, passed to `exPfact.py` as `--lower-bound / --upper-bound` (an error
   appears, and nothing is saved, if lower ≥ upper).
 - **Colours** (applied immediately and remembered):
@@ -809,7 +809,7 @@ Opening files and choosing folders use the system dialog.
 
 | What | Where |
 |---|---|
-| Settings (shared with the classic GUI) | `config/settings.json` |
+| Settings | `config/settings.json` |
 | This app's preferences | `config/settings.json` → `flet_ui` (theme, rail, palette, accent, last save folder) |
 | Script outputs | the results directory (Settings) |
 | Saved exports (default) | `<results directory>/exports` |

@@ -31,10 +31,16 @@ Config JSON keys:
     n_term_exclude  (int)  N-terminal residues to exclude (1 or 2)
     tol             (float) Optimizer tolerance
     exclude         (str)  Comma-separated peptide indices to exclude (optional)
+    kint_reference  (str)  Intrinsic-rate reference: 3Ala (default) | PDLA
+    weights         (str)  Path to a fit weights file (optional)
+    interpolate     (bool) Fill missing values by PCHIP interpolation (optional)
+    kinetic_fill    (bool) Fill missing values by a 1-phase kinetic fit (optional)
+    seed            (int)  Base seed; stage N uses seed + N (optional)
 
     --- Input mode A: legacy ---
     dexp            (str)  Path to .dexp file
     ass             (str)  Path to .ass file
+    dexp_scale      (str)  "Da" (default) | "fraction"
 
     --- Input mode B: DynamX ---
     dynamix         (str)  Path to DynamX CSV file
@@ -42,10 +48,12 @@ Config JSON keys:
     norm_method     (str)  "1" | "2" | "3"
     d2o_perc        (float) D2O% for norm_method=1 (optional)
     input_time_unit (str)  sec | min | hr (default: min)
+    dynamix_format  (str)  auto (default) | cluster | state
 
     --- Back-exchange correction (optional) ---
     bx_correct      (bool) Enable back-exchange correction (default: false)
-    bx_mode         (str)  "maxd" (default)
+    bx_mode         (str)  "maxd" (default) | "joint"
+    bx_joint_drop_last (bool) Joint mode: leave the last timepoint out of the fit
     quench_ph       (float) pH at quench (e.g. 2.5)
     quench_temp     (float) Temperature at quench in K (e.g. 273.15)
     maxd            (str)  Path to .mxd file (optional; omit to use last timepoint)

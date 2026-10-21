@@ -6,7 +6,7 @@ Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
 LICENSE file at the project root for the full license text.
 
 Description:
-    Runs python/MD2Pfact.py (same arguments as the PyQt MD2PfactTab,
+    Runs python/MD2Pfact.py (same arguments as the command line,
     including --json-output) and plots the per-residue ⟨ln P⟩ ± std it
     returns, with a residue inspector.
 """

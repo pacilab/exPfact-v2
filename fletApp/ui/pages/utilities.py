@@ -6,7 +6,7 @@ Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
 LICENSE file at the project root for the full license text.
 
 Description:
-    The PyQt UtilitiesTab tools, with identical script arguments:
+    The utility tools, each running its python/ script with the CLI arguments:
       * DynamX conversions: process_DnXcluster.py, state_to_expfact.py,
         cluster_to_state.py
       * cross_validation.py, descriptive_statistics.py, clustering.py (R)
@@ -76,7 +76,7 @@ class DynamXView(_View):
 
     def _kind(self, v):
         set_visible(v != "c2s", self.norm_row)
-        # defaults of the PyQt tabs: cluster→state outputs minutes, the others hours
+        # default output units: cluster→state writes minutes, the others hours
         self.out_unit.value = "min" if v == "c2s" else "hr"
         if v == "s2e":
             self.norm.set_options([("3", "No normalization"), ("1", "Theoretical MaxUptake"),

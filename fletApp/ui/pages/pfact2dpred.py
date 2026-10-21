@@ -6,8 +6,8 @@ Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
 LICENSE file at the project root for the full license text.
 
 Description:
-    Runs python/pfact2dpred.py with the same arguments as the PyQt
-    Pfact2DpredTab and lists the predicted-uptake files it writes.
+    Runs python/pfact2dpred.py with the same arguments as the command line
+    and lists the predicted-uptake files it writes.
 """
 
 from __future__ import annotations

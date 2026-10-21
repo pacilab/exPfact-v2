@@ -8,7 +8,7 @@ LICENSE file at the project root for the full license text.
 Description:
     Runs python/Hisotope.py (fully protonated envelope) and
     python/isotopic_envelope.py (time-dependent envelope, predict or
-    compare mode) with the same arguments as the PyQt IsotopesTab.
+    compare mode) with the same arguments as the command line.
 """
 
 from __future__ import annotations

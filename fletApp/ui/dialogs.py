@@ -6,7 +6,7 @@ Licensed under the GNU General Public License v2.0 (GPL-2.0). See the
 LICENSE file at the project root for the full license text.
 
 Description:
-    Ports of the PyQt dialogs: peptide exclusion (checkbox table), the
+    Dialogs: peptide exclusion (checkbox table), the
     regularization-annealing stage editor (writes reg_annealing_config.json
     to the results directory, same schema), and the Dexp viewer / NaN
     filler (PCHIP interpolation or 1-phase kinetic fit via python/read.py,

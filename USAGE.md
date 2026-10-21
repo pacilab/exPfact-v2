@@ -3,7 +3,7 @@
 This guide shows how to run ExPfact 2 from the command line: preparing input
 files, fitting protection factors, analysing the solution ensemble, and the
 optional back-exchange correction. For the graphical interface, see
-[`testing/ExPfact_GUI_Guide.md`](testing/ExPfact_GUI_Guide.md); the GUI runs the
+[`fletApp/flet_gui_explain.md`](fletApp/flet_gui_explain.md); the GUI runs the
 same scripts described here.
 
 ---
@@ -82,7 +82,9 @@ All residue and peptide numbering is **1-based**.
 want a pD value (e.g. meter reading + 0.4), correct it yourself before
 passing `--pH`.
 
-**In `.pfact` files, a value of exactly `0` is read as `-1`** (not fitted).
+**In `.pfact` files, `-1` marks a non-exchangeable or unfitted residue**; every
+other value, `0` included, is a real ln P. Residues must be numbered 1, 2, 3, …
+with no gaps (write `-1` for residues without a value).
 
 ---
 
@@ -230,13 +232,17 @@ Once per run:
 |---|---|
 | `<out>_all_scores.csv` | Per replicate: final cost with and without the harmonic term, seed, optimizer status, evaluations and message. Only `converged` replicates write files and enter the statistics and DIVE; `not_converged` and `failed` ones are listed here but dropped |
 | `<out>_settings.txt` | Every setting used, including the kint reference and base seed; can be passed back to rerun (section 11) |
-| `<out>_run.json` | Machine-readable record: command, input paths and SHA-256, model settings, seeds, versions, status |
+| `<out>_run.json` | Machine-readable record: command, input paths and SHA-256, model settings, seeds, versions, status (`completed`, `failed`, or `rejected` with the reason when the inputs were refused) |
+| `<out>_interpolated.dexp` / `<out>_kinfit.dexp` | Data after gap filling, in Da |
+| `<out>_filteredPeptide_*.dexp/.ass` | Data after `--exclude` (peptides renumbered), in Da |
 
 A replicate whose optimizer returns a non-finite cost writes no files and is
-marked `failed`; if every replicate fails, the run stops with an error. Data
-with no measured value at all is refused before fitting.
-| `<out>_interpolated.dexp` / `<out>_kinfit.dexp` | Data after gap filling |
-| `<out>_filteredPeptide_*.dexp/.ass` | Data after `--exclude` (peptides renumbered) |
+marked `failed`; one that SciPy reports as not converged is marked
+`not_converged` and also writes no files. If no replicate converges, the run
+stops with an error. Data with no measured value at all is refused before
+fitting. The saved `.dexp` copies are always in Da (fractional input is
+rescaled by each peptide's amide count first), so they can be refitted as they
+are.
 
 Logs go to `logs/YYYYMMDD.log` (the Settings logs folder when run from the GUI, via `EXPFACT_LOG_DIR`); every line carries a run id and process id.
 
