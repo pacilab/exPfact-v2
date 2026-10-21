@@ -31,3 +31,8 @@ dependencies:
       - networkx==3.3
       - tqdm==4.67.1
       - watchdog==6.0.0
+      # Flet GUI (fletApp/); its DIVE page imports the DIVE backend in-process
+      - flet[all]==1.0.3
+      - flet-charts==1.0.3
+      - fastapi>=0.110
+      - pydantic>=2.6
