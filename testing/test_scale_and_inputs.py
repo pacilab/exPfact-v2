@@ -206,3 +206,95 @@ def test_statistics_skip_unconverged_replicates():
         assert r.returncode == 0, r.stderr
         listed = [line.split()[0] for line in open(os.path.join(tmp, "diff.list"))]
         assert listed == ["run2.diff", "run1.diff"]
+
+
+def test_negative_n_term_exclude_is_rejected():
+    with pytest.raises(InputError):
+        validate_assignments(np.array([[1, 1, 10]]), 50, -1)
+
+
+@pytest.mark.parametrize("out_args, extra, expect", [
+    (["--out", "bad"], ["--n-term-exclude", "-1"], "N-terminal exclusion"),
+    (["--out=bad"], ["--n-term-exclude", "-1"], "N-terminal exclusion"),
+    (["--out", "bad"], ["--n-term-exclude", "1.5"], "invalid command-line options"),   # argparse
+])
+def test_rejected_run_records_the_reason(out_args, extra, expect):
+    import json
+    with tempfile.TemporaryDirectory() as tmp:
+        _write_inputs(tmp, _absolute_uptake())
+        r = subprocess.run([sys.executable, os.path.join(PY, "exPfact.py"), "--dexp", "p.dexp", "--ass", "p.ass",
+                            "--seq", "p.seq", "--temp", "298", "--pH", "7", *out_args, "--rep", "1", *extra],
+                           cwd=tmp, capture_output=True, text=True)
+        assert r.returncode != 0
+        manifest = json.load(open(os.path.join(tmp, "bad_run.json")))
+        assert manifest["status"] == "rejected"
+        assert expect in manifest["error"]["message"]
+
+
+def test_initial_pfact_with_nan_is_rejected():
+    with tempfile.TemporaryDirectory() as tmp:
+        _write_inputs(tmp, _absolute_uptake())
+        with open(os.path.join(tmp, "init.pfact"), "w") as f:
+            f.write("".join(f"{i} {'nan' if i == 5 else 3.0}\n" for i in range(1, len(SEQ) + 1)))
+        r = subprocess.run([sys.executable, os.path.join(PY, "exPfact.py"), "--dexp", "p.dexp", "--ass", "p.ass",
+                            "--seq", "p.seq", "--temp", "298", "--pH", "7", "--out", "f", "--rep", "1",
+                            "--pfact", "init.pfact"], cwd=tmp, capture_output=True, text=True)
+        assert r.returncode != 0 and "non-finite" in r.stderr
+
+
+def test_saved_dexp_copies_are_in_daltons():
+    from calculate import n_amides_per_peptide
+    from kint import calculate_kint_for_sequence
+    frac = _absolute_uptake() / np.array([b - a for a, b in PEPTIDES])[:, None]   # 0-1 input
+    frac[3, 2] = np.nan                                                          # filled by --interpolate
+    with tempfile.TemporaryDirectory() as tmp:
+        _write_inputs(tmp, frac)
+        r = subprocess.run([sys.executable, os.path.join(PY, "exPfact.py"), "--dexp", "p.dexp", "--ass", "p.ass",
+                            "--seq", "p.seq", "--temp", "298", "--pH", "7", "--out", "fr", "--rep", "1",
+                            "--ncores", "1", "--dexp-scale", "fraction", "--exclude", "2", "--seed", "1",
+                            "--interpolate"],
+                           cwd=tmp, capture_output=True, text=True)
+        assert r.returncode == 0, r.stdout[-2000:] + r.stderr[-2000:]
+        filtered = np.loadtxt(os.path.join(tmp, "fr_filteredPeptide_2.dexp"))[:, 1:].T
+        interpolated = np.loadtxt(os.path.join(tmp, "fr_interpolated.dexp"))[:, 1:].T
+    kint, _ = calculate_kint_for_sequence(1, len(SEQ), SEQ, 298, 7)
+    ass = np.array([[i, a, b] for i, (a, b) in enumerate(PEPTIDES, 1)])
+    nj_all = n_amides_per_peptide(kint, ass, 1)
+    measured = np.isfinite(frac)
+    # the interpolated copy holds every peptide, scaled by its own amide count
+    np.testing.assert_allclose(interpolated[measured], (frac * nj_all[:, None])[measured], atol=1e-4)
+    assert np.isfinite(interpolated[3, 2])
+    # the filtered copy holds the kept peptides (peptide 2 excluded)
+    keep = np.arange(len(PEPTIDES)) != 1
+    np.testing.assert_allclose(filtered[measured[keep]], (frac * nj_all[:, None])[keep][measured[keep]],
+                               atol=1e-4)
+
+
+def test_statistics_accept_a_folder_prefix():
+    with tempfile.TemporaryDirectory() as tmp:
+        run_dir = os.path.join(tmp, "results", "run")
+        os.makedirs(run_dir)
+        for name, cost in (("run1", 0.3), ("run2", 0.1)):
+            with open(os.path.join(run_dir, name + ".diff"), "w") as f:
+                f.write(f"1 {cost}\n2 {cost}\n")
+            with open(os.path.join(run_dir, name + ".pfact"), "w") as f:
+                f.write("1 -1\n2 3.0\n")
+        r = subprocess.run([sys.executable, os.path.join(PY, "descriptive_statistics.py"),
+                            "--res", os.path.join("results", "run", "run"), "--top", "100"],
+                           cwd=tmp, capture_output=True, text=True)
+        assert r.returncode == 0, r.stderr
+        assert os.path.isfile(os.path.join(run_dir, "average.pfact"))
+
+
+def test_rejected_rerun_keeps_the_earlier_run_record():
+    import json
+    with tempfile.TemporaryDirectory() as tmp:
+        _write_inputs(tmp, _absolute_uptake())
+        with open(os.path.join(tmp, "fit_run.json"), "w") as f:
+            json.dump({"status": "completed"}, f)
+        r = subprocess.run([sys.executable, os.path.join(PY, "exPfact.py"), "--dexp", "p.dexp", "--ass", "p.ass",
+                            "--seq", "p.seq", "--temp", "298", "--pH", "7", "--out", "fit", "--rep", "1",
+                            "--n-term-exclude", "-1"], cwd=tmp, capture_output=True, text=True)
+        assert r.returncode != 0
+        assert json.load(open(os.path.join(tmp, "fit_run.json")))["status"] == "completed"
+        assert json.load(open(os.path.join(tmp, "fit_run.rejected.json")))["status"] == "rejected"
