@@ -21,7 +21,6 @@ Description:
         Coverage                    peptide coverage map and redundancy
         Coupling, Reference         (ensemble analyses)
         Clusters & reproducibility  run clustering, families of solutions, split-half
-        Isotopic envelopes          predicted isotopic envelope per peptide
 
     Panels come from absolute.py (they need the fit-quality data) and from
     ensemble.py / coupling.py / clusters.py (they need the ensemble
@@ -42,8 +41,7 @@ from ui.widgets import TabStrip, _safe_update
 
 SECTIONS = [("overview", "Overview"), ("quality", "Fit quality"), ("residues", "Residues"),
             ("resolution", "Why not determined"), ("uptake", "Deuterium uptake"), ("coverage", "Coverage"), ("coupling", "Coupling"),
-            ("clusters", "Clusters & reproducibility"), ("reference", "Reference"),
-            ("envelope", "Isotopic envelopes")]
+            ("clusters", "Clusters & reproducibility"), ("reference", "Reference")]
 ENSEMBLE_ONLY = {"residues", "resolution", "coupling", "clusters", "reference"}
 DISPLAY = {"overview": dict(protection=True, uptake=False, time=False),
            "quality": dict(protection=False, uptake=True, time=False),

@@ -39,7 +39,6 @@ from ui.app import App  # noqa: E402
 def _pages(app):
     from ui.pages.dive import DivePage
     from ui.pages.fit import FitPage
-    from ui.pages.isotopes import IsotopesPage
     from ui.pages.md2pfact import MD2PfactPage
     from ui.pages.pfact2dpred import Pfact2DpredPage
     from ui.pages.settings_page import SettingsPage
@@ -49,7 +48,7 @@ def _pages(app):
     utilities = UtilitiesPage(app)
     fit.prefix_listeners.append(utilities.set_results_prefix)
     fit.run_listeners.append(utilities.set_run_folder)
-    return [fit, MD2PfactPage(app), Pfact2DpredPage(app), IsotopesPage(app), DivePage(app), utilities,
+    return [fit, MD2PfactPage(app), Pfact2DpredPage(app), DivePage(app), utilities,
             SettingsPage(app)]
 
 
