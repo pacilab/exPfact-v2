@@ -6,7 +6,7 @@
 <!-- Optional: Add build status, DOI, etc. badges here if applicable -->
 <!-- e.g., [![DOI](https://zenodo.org/badge/DOI/your-zenodo-doi.svg)](https://doi.org/your-zenodo-doi) -->
 
-**Note:** This repository contains a significantly modernized version of the original [*ExPfact*](https://github.com/pacilab/exPfact) software suite for Hydrogen-Deuterium Exchange Mass Spectrometry (HDX-MS) data analysis. It has been fully ported to Python 3.13 and extensively refactored for improved clarity, maintainability, and usability. While the core scientific algorithms aim to replicate the original's functionality, this version is under active development. Rigorous testing and validation against established experimental benchmarks and the original ExPfact results are ongoing.
+**Note:** This repository contains a significantly modernized version of the original [*ExPfact*](https://github.com/pacilab/exPfact) software suite for Hydrogen-Deuterium Exchange Mass Spectrometry (HDX-MS) data analysis. It has been fully ported to Python 3.13 and extensively refactored for improved clarity, maintainability, and usability. While the core scientific algorithms aim to replicate the original's functionality, this version is under active development. Rigorous testing and validation against established experimental benchmarks and other HDX-MS analysis software are ongoing.
 
 ---
 
@@ -146,12 +146,12 @@ To update an existing environment after pulling new code: `conda env update -n e
 
 ## Current Status & Contribution
 
-This modernized version of ExPfact is currently in an **active development / beta stage**. While core functionalities are implemented, comprehensive validation against a wide range of experimental datasets and comparison with results from the original ExPfact version are ongoing.
+This modernized version of ExPfact is currently in an **active development / beta stage**. While core functionalities are implemented, comprehensive validation against a wide range of experimental datasets and comparison with other HDX-MS analysis software are ongoing.
 
 
 **Key areas for future development and validation include:**
 *   Rigorous benchmarking against diverse HDX-MS datasets.
-*   Comparison with outputs from the original ExPfact Fortran/Python2 versions.
+*   Comparison with other software that resolves HDX-MS data to residue level.
 *   Implementation of the "Features in Development" listed above.
 
 ---
