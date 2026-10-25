@@ -22,16 +22,28 @@ echo -e "${BLUE}   ExPfact Installation Script${NC}"
 echo -e "${BLUE}════════════════════════════════════════════════════════${NC}"
 
 # 1. Prerequisites Check
-echo -e "${YELLOW}[1/4]${NC} Checking for Conda..."
+echo -e "${YELLOW}[1/4]${NC} Checking for Conda and a C compiler..."
 if ! command -v conda &> /dev/null; then
     echo -e "${RED}❌ conda not found. Please install Miniconda/Anaconda first.${NC}"
+    exit 1
+fi
+# The Cython kernel is compiled in step 3
+if ! command -v cc &> /dev/null && ! command -v gcc &> /dev/null && ! command -v clang &> /dev/null; then
+    echo -e "${RED}❌ No C compiler found. Install one first:${NC}"
+    echo "   Linux: sudo apt-get install build-essential   (or your distribution's equivalent)"
+    echo "   macOS: xcode-select --install"
     exit 1
 fi
 
 # 2. Creating environment
 echo -e "${YELLOW}[2/4]${NC} Setting up Conda environment (Python 3.13 + R 4.3)..."
 if conda env list | grep -q "^\s*$ENV_NAME\s"; then
-    echo "Removing existing environment..."
+    read -r -p "A conda environment named '$ENV_NAME' already exists. Remove and recreate it? [y/N] " answer
+    if [[ ! "$answer" =~ ^[Yy]$ ]]; then
+        echo "Installation cancelled; '$ENV_NAME' was left unchanged."
+        echo "To update it in place instead: conda env update -n $ENV_NAME -f environment.yml --prune"
+        exit 1
+    fi
     conda env remove -n "$ENV_NAME" -y
 fi
 conda env create -f "$SCRIPT_DIR/environment.yml" -y
