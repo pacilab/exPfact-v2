@@ -80,8 +80,8 @@ def corrected_isotopic_envelope_prediction(
             pi0_file=pi0file
         )
 
-        corr_env = pd.read_csv(f"{outfile}.1.isot", delim_whitespace=True, skiprows=1, header=None)
-        exp_env = pd.read_csv(f"{exp_env_pre}.{exp_idx}.txt", delim_whitespace=True, header=None)
+        corr_env = pd.read_csv(f"{outfile}.1.isot", sep=r"\s+", skiprows=1, header=None)
+        exp_env = pd.read_csv(f"{exp_env_pre}.{exp_idx}.txt", sep=r"\s+", header=None)
 
         mass, fr = sticks_from_experimental_envelope(exp_env, corr_env, z)
 
@@ -101,7 +101,7 @@ def main() -> None:
     parser.add_argument("--T_label", required=True, type=float, help="Labeling temperature")
     parser.add_argument("--pH_label", required=True, type=float, help="Labeling pH. Used as-is (no D2O/pD correction applied internally) -- if your pH-meter reading needs correction (e.g. pD = pH_read + 0.4), apply it before passing this value.")
     parser.add_argument("--pfact", required=True, help="lnP protection factor file")
-    parser.add_argument("--times", required=True, help="Exposure times file")
+    parser.add_argument("--times", required=True, help="Labeling times file, in hours (one time per line)")
     parser.add_argument("--pep", required=True, type=int, help="Peptide index")
     parser.add_argument("--z", required=True, type=int, help="Peptide charge state")
     parser.add_argument("--prefix", required=True, help="Output prefix or experimental envelope folder")

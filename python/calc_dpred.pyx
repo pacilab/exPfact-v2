@@ -79,7 +79,9 @@ def compute_peptide_uptake(cnp.ndarray[DTYPE_t, ndim=1] residue_rates,
             for j in range(start + n_term_exclude - 1, end):
                 if residue_rates[j] >= 0:
                     dpred[i, k] += exp(-residue_rates[j] * time_points[k])
-            dpred[i, k] = (n_amides[i] - dpred[i, k]) / n_amides[i]
+            # absolute uptake in daltons (Eq. 5); n_amides is retained only
+            # so that peptides with no exchangeable amide stay at zero
+            dpred[i, k] = n_amides[i] - dpred[i, k]
 
     return dpred
 
@@ -102,7 +104,7 @@ def calculate_dpred(cnp.ndarray[DTYPE_t, ndim=1] lnP,
 
     Returns
     -------
-    dpred : predicted D-uptake per peptide per time point
+    dpred : predicted D-uptake per peptide per time point, in daltons
     """
     cdef cnp.ndarray[DTYPE_t, ndim=1] rates = get_residue_rates(kint, lnP)
     cdef cnp.ndarray[DTYPE_t, ndim=2] dpred = compute_peptide_uptake(rates, assignments, time_points, n_term_exclude)

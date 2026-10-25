@@ -31,10 +31,16 @@ Config JSON keys:
     n_term_exclude  (int)  N-terminal residues to exclude (1 or 2)
     tol             (float) Optimizer tolerance
     exclude         (str)  Comma-separated peptide indices to exclude (optional)
+    kint_reference  (str)  Intrinsic-rate reference: 3Ala (default) | PDLA
+    weights         (str)  Path to a fit weights file (optional)
+    interpolate     (bool) Fill missing values by PCHIP interpolation (optional)
+    kinetic_fill    (bool) Fill missing values by a 1-phase kinetic fit (optional)
+    seed            (int)  Base seed; stage N uses seed + N (optional)
 
     --- Input mode A: legacy ---
     dexp            (str)  Path to .dexp file
     ass             (str)  Path to .ass file
+    dexp_scale      (str)  "Da" (default) | "fraction"
 
     --- Input mode B: DynamX ---
     dynamix         (str)  Path to DynamX CSV file
@@ -42,10 +48,12 @@ Config JSON keys:
     norm_method     (str)  "1" | "2" | "3"
     d2o_perc        (float) D2O% for norm_method=1 (optional)
     input_time_unit (str)  sec | min | hr (default: min)
+    dynamix_format  (str)  auto (default) | cluster | state
 
     --- Back-exchange correction (optional) ---
     bx_correct      (bool) Enable back-exchange correction (default: false)
-    bx_mode         (str)  "maxd" (default)
+    bx_mode         (str)  "maxd" (default) | "joint"
+    bx_joint_drop_last (bool) Joint mode: leave the last timepoint out of the fit
     quench_ph       (float) pH at quench (e.g. 2.5)
     quench_temp     (float) Temperature at quench in K (e.g. 273.15)
     maxd            (str)  Path to .mxd file (optional; omit to use last timepoint)
@@ -102,10 +110,23 @@ def _build_expfact_cmd(config: dict, stage: dict, stage_idx: int,
         "--ncores",         str(config.get("ncores", 1)),
         "--n-term-exclude", str(config.get("n_term_exclude", 1)),
         "--tol",            str(config.get("tol", 1e-8)),
-        "--lower-bound",    str(config.get("lower_bound", 1e-5)),
-        "--upper-bound",    str(config.get("upper_bound", 20.0)),
         "--method",         config.get("method", "L-BFGS-B"),
+        "--kint-reference", config.get("kint_reference", "3Ala"),
     ]
+    # Bounds left unset (None) fall back to exPfact.py's own defaults.
+    if config.get("lower_bound") is not None:
+        cmd += ["--lower-bound", str(config["lower_bound"])]
+    if config.get("upper_bound") is not None:
+        cmd += ["--upper-bound", str(config["upper_bound"])]
+    # Fit-affecting options of the single-stage path, carried to every stage.
+    if config.get("weights"):
+        cmd += ["--weights", str(config["weights"])]
+    if config.get("interpolate"):
+        cmd += ["--interpolate"]
+    if config.get("kinetic_fill"):
+        cmd += ["--kinetic-fill"]
+    if config.get("seed") is not None:
+        cmd += ["--seed", str(int(config["seed"]) + stage_idx)]
 
     # Input files: DynamX or legacy
     if config.get("dynamix"):
@@ -117,9 +138,13 @@ def _build_expfact_cmd(config: dict, stage: dict, stage_idx: int,
             cmd += ["--d2o_perc", str(config["d2o_perc"])]
         if config.get("input_time_unit"):
             cmd += ["--input_time_unit", config["input_time_unit"]]
+        if config.get("dynamix_format"):
+            cmd += ["--dynamix-format", config["dynamix_format"]]
     else:
         if config.get("dexp"):
             cmd += ["--dexp", config["dexp"]]
+        if config.get("dexp_scale"):
+            cmd += ["--dexp-scale", config["dexp_scale"]]
         if config.get("ass"):
             cmd += ["--ass", config["ass"]]
 

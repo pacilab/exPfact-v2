@@ -1,0 +1,65 @@
+# ExPfact 2 runs from its source tree: the scientific core in python/, the
+# Flet desktop app in fletApp/ and the DIVE analysis engine in DIVE/. This file
+# records the project metadata, the Python dependencies and the tool settings.
+# The conda environment (environment.yml) is the supported install; it also
+# brings R for clustering. After installing, build the Cython kernel with
+#   cd python && python setup_calc_dpred.py build_ext --inplace
+# and start the app with  python fletApp/main.py
+
+[build-system]
+requires = ["setuptools>=68", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "expfact"
+version = "2.0.0"
+description = "Residue-level protection factors from HDX-MS uptake data, with a desktop app and replicate-ensemble analysis"
+readme = "README.md"
+license = { file = "LICENSE" }
+requires-python = ">=3.13"
+authors = [{ name = "PACI Lab" }]
+keywords = ["HDX-MS", "hydrogen-deuterium exchange", "protection factors", "mass spectrometry"]
+classifiers = [
+    "Programming Language :: Python :: 3",
+    "License :: OSI Approved :: GNU General Public License v2 (GPLv2)",
+    "Topic :: Scientific/Engineering :: Chemistry",
+]
+dependencies = [
+    "numpy",
+    "scipy",
+    "pandas",
+    "matplotlib",
+    "scikit-learn",
+    "cython",
+    "biopython==1.85",
+    # Flet desktop app; its DIVE page imports the DIVE backend in-process
+    "flet[all]==1.0.3",
+    "flet-charts==1.0.3",
+    "fastapi>=0.110",
+    "pydantic>=2.6",
+]
+
+[project.optional-dependencies]
+# MD2Pfact: protection factors from an MD trajectory
+md = ["mdanalysis==2.9.0"]
+# Hisotope: isotope patterns
+isotopes = ["pyopenms==3.4.0"]
+# DIVE as a stand-alone web server (DIVE/backend/main.py)
+web = ["uvicorn[standard]>=0.27"]
+dev = ["pytest", "pyflakes"]
+
+[tool.setuptools]
+# The code is used in place from the source tree, so nothing is packaged:
+# `pip install -e .` installs the dependencies only.
+packages = []
+
+[tool.pytest.ini_options]
+testpaths = [
+    "python/calculate_tests.py",
+    "python/kint_tests.py",
+    "python/kback_tests.py",
+    "python/Hisotope_tests.py",
+    "testing",
+    "DIVE/backend/tests",
+    "fletApp/tests",
+]

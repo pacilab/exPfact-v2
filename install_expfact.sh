@@ -55,9 +55,7 @@ cat > "$LAUNCHER_PATH" << EOF
 CONDA_BASE=\$(conda info --base)
 source "\$CONDA_BASE/etc/profile.d/conda.sh"
 conda activate $ENV_NAME
-export PYTHONPATH="$SCRIPT_DIR/python:\$PYTHONPATH"
-cd "$SCRIPT_DIR/guiApp"
-python main.py "\$@"
+python "$SCRIPT_DIR/fletApp/main.py" "\$@"
 EOF
 chmod +x "$LAUNCHER_PATH"
 

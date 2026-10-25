@@ -1,0 +1,11 @@
+node_modules/
+dist/
+dist-smoke/
+__pycache__/
+.pytest_cache/
+*.pyc
+*.tsbuildinfo
+
+# python/logger.py creates a dated log next to whatever directory the
+# process was started from; these are runtime artifacts, not sources.
+logs/

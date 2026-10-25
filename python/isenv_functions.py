@@ -9,7 +9,8 @@ Description:
     Helper functions used by isotopic_envelope.py to predict and compare
     isotopic envelopes. Provides deuterium uptake/back-exchange kinetics
     for individual residues and whole peptides, combinatorial probability
-    calculations for isotopic envelope generation, and convolution of a
+    calculations for isotopic envelope generation (an exact Poisson-binomial
+    convolution, fast for any peptide length), and convolution of a
     starting (natural abundance) envelope with the forward or back
     exchange distribution over time.
 
@@ -28,7 +29,6 @@ import numpy as np
 import glob
 import re
 from sklearn.metrics import r2_score
-from itertools import combinations
 
 from read import read_assignments, read_seq, read_pfact, read_time_points
 from kint import calculate_kint_for_sequence
@@ -54,9 +54,11 @@ def natural_sort(lst):
     lst.sort(key=alphanum_key)
 
 
+# Times are in hours, matching kint and kback, which are in hr^-1.
+
 def deuterium_uptake(t, kint, lnp):
     """
-    Calculate total fractional deuterium uptake at time t.
+    Calculate total fractional deuterium uptake at time t (hours).
     """
     p = np.exp(lnp)
     total = 0.0
@@ -64,58 +66,58 @@ def deuterium_uptake(t, kint, lnp):
     for i in range(len(kint)):
         if kint[i] >= 0:
             count += 1
-            total += np.exp(-kint[i] / p[i] * t * 60)
+            total += np.exp(-kint[i] / p[i] * t)
     return (count - total) / count if count else 0.0
 
 
 def single_deuterium_uptake(t, kint, lnp):
-    """Calculate uptake for a single residue."""
+    """Probability that one residue has exchanged by time t (hours)."""
     p = np.exp(lnp)
-    return 1 - np.exp(-kint / p * t * 60) if kint > 0 else 0
+    return 1 - np.exp(-kint / p * t) if kint > 0 else 0
 
 
 def single_deuterium_downtake(t, kback, lnp):
-    """Calculate back-exchange for a single residue."""
+    """Probability that one residue has back-exchanged by time t (hours)."""
     p = np.exp(lnp)
-    return 1 - np.exp(-kback / p * t * 60) if kback > 0 else 0
+    return 1 - np.exp(-kback / p * t) if kback > 0 else 0
 
 
-def set_a_group(a, k):
-    """Return all k-combinations of elements in list a."""
-    return list(combinations(a, k))
+def poisson_binomial(probabilities):
+    """
+    Distribution of the number of exchanged residues, each an independent
+    trial with its own probability: built by convolving one residue at a
+    time, O(n^2) instead of enumerating all 2^n subsets.
+    """
+    dist = np.array([1.0])
+    for q in probabilities:
+        q = min(max(float(q), 0.0), 1.0)
+        nxt = np.zeros(len(dist) + 1)
+        nxt[:-1] += dist * (1.0 - q)
+        nxt[1:] += dist * q
+        dist = nxt
+    return dist
 
 
 def probability_uptake(k, t, kint, lnp):
     """Probability that exactly k residues exchanged at time t (forward)."""
-    a = set_a_group(range(len(kint)), k)
-    probability = 0.0
-    for element in a:
-        d1 = [single_deuterium_uptake(t, kint[j], lnp[j]) for j in element]
-        d2 = [1 - single_deuterium_uptake(t, kint[j], lnp[j]) for j in range(len(kint)) if j not in element]
-        probability += np.prod(d1) * np.prod(d2)
-    return probability
+    dist = poisson_binomial([single_deuterium_uptake(t, kint[j], lnp[j]) for j in range(len(kint))])
+    return float(dist[k]) if 0 <= k < len(dist) else 0.0
 
 
 def probability_downtake(k, t, kint, lnp):
     """Probability that exactly k residues exchanged at time t (back-exchange)."""
-    a = set_a_group(range(len(kint)), k)
-    probability = 0.0
-    for element in a:
-        d1 = [single_deuterium_downtake(t, kint[j], lnp[j]) for j in element]
-        d2 = [1 - single_deuterium_downtake(t, kint[j], lnp[j]) for j in range(len(kint)) if j not in element]
-        probability += np.prod(d1) * np.prod(d2)
-    return probability
+    dist = poisson_binomial([single_deuterium_downtake(t, kint[j], lnp[j]) for j in range(len(kint))])
+    return float(dist[k]) if 0 <= k < len(dist) else 0.0
 
 
 def isotopic_envelope(t, kint, lnp, exchange):
-    """Returns envelope probability distribution for either forward or back exchange."""
-    envelope = []
-    for k in range(2 * len(kint)):
-        if exchange == 'f':
-            envelope.append(probability_uptake(k, t, kint, lnp))
-        elif exchange == 'b':
-            envelope.append(probability_downtake(k, t, kint, lnp))
-    return envelope
+    """Envelope probability distribution (length 2*len(kint)) for forward or back exchange."""
+    single = single_deuterium_uptake if exchange == 'f' else single_deuterium_downtake
+    dist = poisson_binomial([single(t, kint[j], lnp[j]) for j in range(len(kint))])
+    envelope = np.zeros(2 * len(kint))
+    n = min(len(dist), len(envelope))
+    envelope[:n] = dist[:n]
+    return list(envelope)
 
 
 def centered_isotopic_envelope(t, kint, lnp, fr0):
@@ -156,18 +158,22 @@ def predict_isotopic_envelope(ass_file, seq_file, temperature, pH,
         kint, _ = calculate_kint_for_sequence(1, len(seq), seq, float(temperature), float(pH))
     else:
         kint, _ = calculate_kback_for_sequence(1, len(seq), seq, float(temperature), float(pH))
+    # Exchange window: residues start+1..end (the first amide of a peptide
+    # back-exchanges too fast to report). The natural-abundance envelope is
+    # that of the whole peptide, residues start..end.
     kint = kint[start_res:end_res]
     lnP = read_pfact(lnp_file)[start_res:end_res]
+    peptide_seq = seq[start_res - 1:end_res]
 
     if exchange == 'f':
-        pi0 = fully_protonated_envelope(seq[start_res:end_res + 1], charge_state)
+        pi0 = fully_protonated_envelope(peptide_seq, charge_state)
         mass = list(pi0.keys())
         fr0 = list(pi0.values())
         while len(mass) <= 2 * len(kint):
             mass.append((mass[-1] + 1.00627 * charge_state) / charge_state)
             fr0.append(0.0)
     else:
-        pi0 = pd.read_csv(pi0_file, skiprows=1, header=None, delim_whitespace=True)
+        pi0 = pd.read_csv(pi0_file, skiprows=1, header=None, sep=r"\s+")
         mass = list(pi0[1])
         u_fr0 = list(pi0[2])
         fr0 = centered_isotopic_envelope(0, kint, lnP, u_fr0)
@@ -180,7 +186,7 @@ def predict_isotopic_envelope(ass_file, seq_file, temperature, pH,
 
         f1 = [val / sum(f1) * 100 for val in f1]
         with open(f"{out_file}.{i}.isot", 'w') as f:
-            f.write(f"# {seq[start_res:end_res]}\n")
+            f.write(f"# {peptide_seq}\n")
             for j, (mz, intensity) in enumerate(zip(mass, f1)):
                 rel = intensity / max(f1) * 100 if max(f1) != 0 else 0
                 f.write(f"{j}\t{mz:.5f}\t{intensity:.2f}\t{rel:.2f}\n")

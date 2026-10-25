@@ -1,0 +1,36 @@
+# Tests for the scientific core (python/), DIVE and the Flet app on every push
+# and pull request. The environment is the project's own environment.yml.
+name: tests
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        shell: bash -el {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: conda-incubator/setup-miniconda@v3
+        with:
+          environment-file: environment.yml
+          activate-environment: exPfact-v2
+          miniforge-version: latest
+      - name: Build the Cython kernel
+        working-directory: python
+        run: python setup_calc_dpred.py build_ext --inplace
+      - name: Install DIVE web dependencies
+        run: pip install -r DIVE/requirements.txt pytest pyflakes
+      - name: Syntax check
+        run: python -m compileall -q python fletApp DIVE/backend
+      - name: Core tests
+        run: python -m pytest python/calculate_tests.py python/kint_tests.py python/kback_tests.py python/Hisotope_tests.py -q
+      - name: Regression tests
+        run: python -m pytest testing -q
+      - name: DIVE tests
+        run: python -m pytest DIVE/backend/tests -q
+      - name: Flet app tests
+        run: python -m pytest fletApp/tests -q

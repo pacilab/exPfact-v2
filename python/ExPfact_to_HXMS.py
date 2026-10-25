@@ -8,10 +8,12 @@ LICENSE file at the project root for the full license text.
 
 Description:
     Converts ExPfact input/output files (.ass, .dexp, .seq, plus optional
-    .envelope and metadata) back to peptide-major HX/MS format. Converts
-    fractional uptake (0-1, ExPfact convention) to absolute deuteron
-    counts (HXMS convention) and excludes the first N-terminal residue of
-    each peptide, per standard HDX-MS practice.
+    .envelope and metadata) back to peptide-major HX/MS format. ExPfact 2
+    .dexp/.Dpred values are already absolute deuteron counts (Da) and are
+    written as-is (--norm-method none, the default); legacy fractional
+    (0-1) files are multiplied by the exchangeable-amide count. The first
+    N-terminal residue of each peptide is excluded, per standard HDX-MS
+    practice.
 
 Inputs:
     --ass         .ass file (index, start, end, [sequence])
@@ -165,7 +167,7 @@ def convert_expfact_to_hxms(
     inf_token: str = "inf",
     time_format: str = "sci",
     n_term_exclude: int = 1,
-    norm_method: str = "theoretical"
+    norm_method: str = "none"
 ):
     if not os.path.exists(seq_path):
         raise FileNotFoundError(f"Missing {seq_path}")
@@ -292,7 +294,7 @@ def convert_expfact_to_hxms(
 def main():
     p = argparse.ArgumentParser(
         description="Convert ExPfact files (ass, dexp, seq[, envelope, meta]) back to HX/MS format (peptide-major). "
-                    "Converts fractional uptake 0-1 (ExPfact) to absolute deuteron counts (HXMS). "
+                    "Writes ExPfact 2 absolute uptake (Da) as HXMS deuteron counts; legacy 0-1 files need --norm-method theoretical. "
                     "Excludes the first N-terminal residue (standard HDX-MS practice)."
     )
     p.add_argument("--ass", required=True, help="Path to .ass file (index start end [sequence])")
@@ -304,7 +306,7 @@ def main():
     p.add_argument("--inf-token", default="inf", help="String token for infinite time (default: 'inf').")
     p.add_argument("--time-format", choices=["sci", "fixed"], default="sci", help="Time number format (default: sci -> 1.000000e-03).")
     p.add_argument("--n-term-exclude", type=int, default=1, help="Number of N-terminal residues to exclude from each peptide (default: 1)")
-    p.add_argument("--norm-method", choices=["theoretical", "empirical", "none"], default="theoretical", help="Normalization method used in .dexp file ('none' means values are already raw absolute Da counts).")
+    p.add_argument("--norm-method", choices=["theoretical", "empirical", "none"], default="none", help="Scale of the .dexp values. 'none' (default): already absolute Da, the scale ExPfact 2 fits and writes. 'theoretical'/'empirical': legacy fractional (0-1) values, multiplied by the exchangeable-amide count.")
     args = p.parse_args()
 
     out_path = args.output or (os.path.splitext(os.path.basename(args.ass))[0] + ".hxms")

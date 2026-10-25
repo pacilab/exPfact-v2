@@ -1,0 +1,6 @@
+# DIVE web layer. The scientific dependencies (numpy, scipy, pandas,
+# scikit-learn, the compiled calc_dpred extension) come from the exPfact-v2
+# environment defined in ../environment.yml, which DIVE imports directly.
+fastapi>=0.110
+uvicorn[standard]>=0.27
+pydantic>=2.6
