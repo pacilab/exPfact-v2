@@ -5,7 +5,9 @@ channels:
 dependencies:
   - python=3.13
   - r-base=4.3
+  - r-mclust          # R/multi.r (clustering)
   - cython
+  - setuptools        # builds the calc_dpred Cython extension
   - numpy
   - pandas
   - scipy
@@ -14,6 +16,7 @@ dependencies:
   - joblib
   - matplotlib
   - pillow
+  - pytest
   - pip
   - pip:
       - biopython==1.85
