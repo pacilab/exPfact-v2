@@ -18,6 +18,18 @@ The suite applies statistical modeling and optimization techniques to infer one 
 
 This upgraded version includes a desktop Graphical User Interface built with [Flet](https://flet.dev) (`fletApp/`) that runs every module, and DIVE (`DIVE/`), an analysis engine for replicate ensembles that the GUI opens in-process. ExPfact 2 fits absolute deuterium uptake in daltons (see `USAGE.md` for the input contract: times in hours, uptake in Da).
 
+The **[ExPfact 2 user manual](expfact-v2%20manual/expfact2_user_manual.pdf)** (PDF) walks through installation, the command line, the GUI and DIVE with a complete worked example.
+
+<p align="center">
+  <img src="docs/images/gui_fit_run.png" alt="The ExPfact 2 Fit page during a run" width="800"><br>
+  <em>The Fit page during a run: the header shows the finished fits and the time left, the console the cost of each fit (manual, Fig. 9).</em>
+</p>
+
+<p align="center">
+  <img src="docs/images/dive_overview.png" alt="DIVE overview of a 1000-fit ensemble" width="800"><br>
+  <em>DIVE overview of a 1000-fit ensemble: residue classes, summary tiles, the protection profile against an NMR reference and which profile to report (manual, Fig. 12).</em>
+</p>
+
 ---
 
 ## Citation
@@ -42,16 +54,15 @@ This modernized ExPfact suite offers:
     *   **Docstrings:** NumPy/reStructuredText style documentation for all modules and functions.
     *   **Improved Modularity:** Better separation of concerns across different Python scripts.
     *   **Enhanced Error Handling:** More robust error checking and informative logging.
-    *   **Modern Libraries:** Compatibility with current versions of core scientific Python libraries (NumPy, SciPy, Pandas, MDAnalysis, pyOpenMS, BioPython).
+    *   **Modern Libraries:** Compatibility with current versions of core scientific Python libraries (NumPy, SciPy, Pandas, MDAnalysis, BioPython).
 *   **Flet desktop GUI (`fletApp/`):**
     *   Runs every module of the suite, with a live overview of the loaded data.
     *   Each fit runs in its own results folder and builds its replicate ensemble, which DIVE opens directly.
-*   **Simplified Installation:** Primarily through `conda` using a provided `environment.yml` file.
+*   **Simplified Installation:** One script (`install_expfact.sh`) on Linux and macOS, or `conda` with the provided `environment.yml`.
 *   **Core Functionality Preserved:** Includes modules for:
     *   P-factor fitting (`exPfact.py`)
     *   Calculating protection factors from MD simulations (`MD2Pfact.py`)
     *   Predicting deuterium uptake from P-factors (`pfact2dpred.py`)
-    *   Calculating theoretical isotopic envelopes (`Hisotope.py`, `isotopic_envelope.py`)
     *   Data processing and utility scripts (e.g., `process_DnXcluster.py`, `clustering.py`, `descriptive_statistics.py`, `cross_validation.py`)
 
 ### Planned Enhancements / Future Work
@@ -66,53 +77,46 @@ This modernized ExPfact suite offers:
 
 ## Installation
 
-Follow these steps to set up the ExPfact suite:
-
 ### Prerequisites
 
-*   [Conda](https://docs.conda.io/en/latest/miniconda.html) (Miniconda or Anaconda) installed.
-*   A C/C++ compiler compatible with your Python version (for compiling Cython extensions).
-    *   **Linux:** Typically `gcc` (install via your package manager, e.g., `sudo apt-get install build-essential`).
+*   [Conda](https://docs.conda.io/en/latest/miniconda.html) (Miniconda or Anaconda).
+*   A C compiler, to build the Cython kernel:
+    *   **Linux:** `gcc` (e.g. `sudo apt-get install build-essential`).
     *   **macOS:** Xcode Command Line Tools (`xcode-select --install`).
-    *   **Windows:** Microsoft C++ Build Tools (available with Visual Studio Installer).
+    *   **Windows:** Microsoft C++ Build Tools (Visual Studio Installer).
 
-### Steps
+### Quick install (Linux and macOS)
 
-1.  **Clone the Repository (if applicable):**
+```bash
+git clone https://github.com/pacilab/exPfact-v2.git
+cd exPfact-v2
+./install_expfact.sh
+```
+
+The script checks the prerequisites, creates the `exPfact-v2` conda environment from `environment.yml` (Python 3.13, R 4.3 with `mclust` for clustering), compiles the Cython kernel and installs an `expfact-v2` command that starts the GUI. If an `exPfact-v2` environment already exists, it asks before replacing it.
+
+### Manual install (any platform)
+
+1.  **Clone the repository:**
     ```bash
-    git clone <repository_url>
-    cd expfact-suite # Or your repository name
+    git clone https://github.com/pacilab/exPfact-v2.git
+    cd exPfact-v2
     ```
 
-2.  **Create and Activate the Conda Environment:**
-    We provide an `environment.yml` file to create an environment with all necessary dependencies.
+2.  **Create and activate the conda environment:**
     ```bash
     conda env create -f environment.yml
-    conda activate exPfact-v2 # The environment name is defined in environment.yml
+    conda activate exPfact-v2
     ```
-    *`install_expfact.sh` does steps 2-3 and creates an `expfact-v2` launcher command.*
 
-3.  **Compile Cython Modules:**
-    The core `calc_dpred` module is written in Cython for performance. Navigate to the directory containing the Cython source files which is `python/` and compile:
+3.  **Compile the Cython kernel** (`calc_dpred`, the forward model):
     ```bash
     cd python
     python setup_calc_dpred.py build_ext --inplace
-    cd .. # Return to project root
+    cd ..
     ```
-    *(Ensure `setup_calc_dpred.py` correctly points to `calc_dpred.pyx`)*
 
-4.  **Install R and `mclust` Package (for Clustering):**
-    The clustering functionality relies on R and the `mclust` package.
-    *   If `r-base` was not included in your `environment.yml`, install it via conda:
-        ```bash
-        conda install -c conda-forge r-base
-        ```
-    *   Then, start an R session from your activated conda environment and install `mclust`:
-        ```R
-        # Inside an R console
-        install.packages("mclust")
-        ```
-        (You might be prompted to choose a CRAN mirror.)
+To update an existing environment after pulling new code: `conda env update -n exPfact-v2 -f environment.yml --prune`.
 
 ---
 
@@ -130,12 +134,13 @@ Follow these steps to set up the ExPfact suite:
     The GUI provides access to all modules and their parameters. It's recommended to start here:
     load your data on the **Fit** page, run a fit with several replicates, then open the run folder
     (`results/<prefix>/`) on the **DIVE** page. Every script can also be run from the command line;
-    see `USAGE.md`.
+    see `USAGE.md`, and the [user manual](expfact-v2%20manual/expfact2_user_manual.pdf) for a full walkthrough.
 
 
 3.  **Tutorial / Test Data:**
     The test suites (`python/*_tests.py`, `testing/test_*.py`, `DIVE/backend/tests`, `fletApp/tests`) run with
-    `python -m pytest`; `.github/workflows/ci.yml` runs them all.
+    `python -m pytest` from the project root; `.github/workflows/ci.yml` runs them all. Tests that need the
+    benchmark datasets or result folders, which are not part of the repository, are skipped in a fresh clone.
 
 ---
 
