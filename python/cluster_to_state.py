@@ -28,6 +28,7 @@ import pandas as pd
 import numpy as np
 import os
 import sys
+from read import select_charge_states
 
 
 def convert_time_units(time_value, from_unit, to_unit):
@@ -118,7 +119,13 @@ def convert_cluster_to_state(input_file, output_file=None, input_time_unit='min'
         print("Error: 'z' (charge state) column not found in input file.")
         print(f"Available columns: {list(df.columns)}")
         sys.exit(1)
+    if 'Inten' not in df.columns:
+        print("Error: 'Inten' (intensity) column not found in input file.")
+        print(f"Available columns: {list(df.columns)}")
+        sys.exit(1)
 
+    # One charge state per peptide per state, chosen by intensity (see read.py)
+    df = select_charge_states(df).reset_index(drop=True)
     df['Dt'] = df['Center'] * df['z'] - df['z']
     print("Converted m/z to absolute mass (Dt) for correct charge state aggregation...")
 
