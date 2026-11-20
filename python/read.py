@@ -825,6 +825,51 @@ def read_dynamix_peptides(csv_path: Union[str, Path], state: str) -> List[Tuple[
     return peptides
 
 
+def select_charge_states(df):
+    """
+    Keep one charge state per peptide per state, chosen by intensity.
+
+    For each (State, Start, End) the charge states are ranked by their mean
+    ``Inten`` over all rows of that peptide (all time points and replicates).
+    At each time point the highest-ranked charge state that has data there is
+    kept, so a missing top charge falls back to the next-highest one.
+
+    Parameters
+    ----------
+    df : pandas.DataFrame
+        DynamX cluster-format rows with State, Start, End, Exposure, z, Inten.
+
+    Returns
+    -------
+    pandas.DataFrame
+        The kept rows (original index and columns).
+    """
+    import pandas as pd
+
+    keys = ["State", "Start", "End"]
+    work = df[keys + ["Exposure", "z"]].copy()
+    work["Inten"] = pd.to_numeric(df["Inten"], errors="coerce")
+    work["t"] = work["Exposure"].round(2)
+
+    # rank 0 = strongest charge state of the peptide (ties: lower z first)
+    means = (work.groupby(keys + ["z"])["Inten"].mean().reset_index()
+             .sort_values(keys + ["Inten", "z"], ascending=[True] * 3 + [False, True],
+                          na_position="last"))
+    means["rank"] = means.groupby(keys).cumcount()
+    rank = means.set_index(keys + ["z"])["rank"]
+    work["rank"] = rank.reindex(pd.MultiIndex.from_frame(work[keys + ["z"]])).to_numpy()
+
+    # per peptide and time point, keep the best-ranked charge state present
+    best = work.groupby(keys + ["t"])["rank"].transform("min")
+    keep = (work["rank"] == best).to_numpy()
+
+    kept = work[keep]
+    kept_rank = kept.groupby(keys + ["t"])["rank"].first()
+    print(f"Charge state selection: {len(kept_rank)} peptide-time points, "
+          f"{int((kept_rank > 0).sum())} used a lower-ranked charge state (top charge missing).")
+    return df[keep].copy()
+
+
 def read_dynamix(
     csv_path: Union[str, Path],
     state: str,
@@ -882,7 +927,7 @@ def read_dynamix(
         return t * to_sec[from_unit] * from_sec[to_unit]
 
     alldata = pd.read_csv(csv_path)
-    required = ["State", "Start", "End", "Sequence", "Center", "z", "Exposure"]
+    required = ["State", "Start", "End", "Sequence", "Center", "z", "Exposure", "Inten"]
     if norm_method == "1":
         required.append("MaxUptake")
     missing = [c for c in required if c not in alldata.columns]
@@ -890,6 +935,8 @@ def read_dynamix(
         hint = (" This looks like a DynamX state export; use --dynamix-format state."
                 if "Uptake" in alldata.columns else "")
         raise ValueError(f"DynamX cluster file is missing required columns: {missing}.{hint}")
+    # One charge state per peptide per state (see select_charge_states).
+    alldata = select_charge_states(alldata).reset_index(drop=True)
     alldata["Dt"] = alldata["Center"] * alldata["z"] - alldata["z"]
     # Every comparison below uses this rounded column, never the raw Exposure,
     # so exposures stored with more than two decimals still match.
