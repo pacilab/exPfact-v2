@@ -128,15 +128,19 @@ def calculate_pfact_from_trajectory(
                 amide_nitrogen = protein.select_atoms(f"segid {chain} and resid {r} and name N")
                 if len(amide_nitrogen) != 1:
                     raise ValueError(f"{len(amide_nitrogen)} amide N atoms")
+                amide_h = protein.select_atoms(f"segid {chain} and resid {r} and name H HN")
+                if len(amide_h) != 1:
+                    raise ValueError(f"{len(amide_h)} amide H atoms")
                 exclude = protein.select_atoms(f"not (segid {chain} and resid {r - 2}:{r + 2})")
                 O_list = exclude.select_atoms("type O")
                 heavy = exclude.select_atoms("not type H")
 
-                dist_O = distance_array(amide_nitrogen.positions, O_list.positions)[0]
-                dist_H = distance_array(amide_nitrogen.positions, heavy.positions)[0]
+                # H-bond distance is amide H to O (Best & Vendruscolo 2006), not N to O
+                dist_OH = distance_array(amide_h.positions, O_list.positions)[0]
+                dist_heavy = distance_array(amide_nitrogen.positions, heavy.positions)[0]
 
-                Nc = np.sum(contacts_smooth_function(dist_H))
-                Nh = np.sum(hydrogen_bonds_smooth_function(dist_O))
+                Nc = np.sum(contacts_smooth_function(dist_heavy))
+                Nh = np.sum(hydrogen_bonds_smooth_function(dist_OH))
 
                 pfact_t.append(evaluate_pfact(Nc, Nh, bc, bh))
             except Exception:
