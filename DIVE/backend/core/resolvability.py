@@ -32,25 +32,12 @@ Description:
       label that survives to the detector, exp(-k_back tau), is known for
       every peptide; a residue that keeps <= 10% in every peptide is nearly
       invisible to the data.
-    * Local information. At the representative run, the Gauss-Newton
-      (Fisher) information J^T J / sigma^2 of the cost, with J the
-      sensitivity of every measured uptake to every ln P (central
-      differences through DIVE's validated forward model) and sigma^2 the
-      best run's residual variance, gives each residue's local standard
-      error. It splits into the error the residue would have if every other
-      residue were known (its own signal: "weak" when above the resolution)
-      and the inflation from sharing information with others ("confounded"),
-      with the residues it is confounded with. A local analysis cannot see
-      a discrete swap; the block and swap tests cover that. The local
-      prediction is checked against the ensemble with a Mantel test of the
-      two residue-correlation matrices.
     * Unprotected. A residue whose main group sits on the lower bound while
       that bound is inside its measurable range is not ambiguous: the data
       say it is unprotected (P near 1).
 
 Inputs:  An identifiability.Analysis (and optionally its coupling payload).
-Outputs: Plot-ready payload: per-residue windows, errors and causes; per-block tests; the
-         local-versus-ensemble check.
+Outputs: Plot-ready payload: per-residue windows and causes; per-block and per-pair tests.
 """
 from __future__ import annotations
 
@@ -67,13 +54,30 @@ LN_FAST = -np.log(1.0 - FAST_FRACTION)    # r t at which 95% has exchanged (ln 2
 LN_SLOW = -np.log(1.0 - SLOW_FRACTION)    # r t at which 5% has exchanged
 BLOCK_TRADE_RATIO = 0.5   # block total varies at most half as much as independent members would
 STATE_MIN_SHARE = 0.05    # joint states held by fewer runs are not compared
-FD_STEP = 1e-3            # ln P step of the central differences
-EIG_FLOOR = 1e-12         # eigenvalues below this fraction of the largest count as zero information
-PARTNER_R = -0.5          # local correlation at or below this: the pair is fixed mainly as a sum
-N_MANTEL = 999
 SURVIVAL_LOST = 0.10      # at most this share of a residue's label reaches the detector in any peptide
-CAUSES = ("block", "swap", "window", "back-exchange", "confounded", "weak", "unprotected", "linked",
-          "unexplained")
+CAUSES = ("block", "swap", "window", "back-exchange", "unprotected", "linked", "unexplained")
+FAMILY = {"window": "out_of_reach", "back-exchange": "out_of_reach", "block": "entangled", "swap": "entangled",
+          "linked": "entangled", "unprotected": "real", "unexplained": "unexplained"}
+
+
+def main_cause(causes: list[str], groups: list[dict[str, Any]]) -> str | None:
+    """
+    The reason shown first for a residue (None when it has none).
+
+    Unprotected first (a result, not an ambiguity); then what the experiment cannot see - back-exchange,
+    or the window when the residue's largest group lies outside it; then entanglement with other residues
+    (block, swap, linked); then the window for a smaller group; otherwise unexplained.
+    """
+    if not causes:
+        return None
+    biggest = max(groups, key=lambda g: g["share"])
+    if "unprotected" in causes:
+        return "unprotected"
+    if "back-exchange" in causes:
+        return "back-exchange"
+    if "window" in causes and biggest["side"] != "inside":
+        return "window"
+    return next((c for c in ("block", "swap", "linked", "window") if c in causes), "unexplained")
 
 
 def _kint(a: Analysis) -> np.ndarray:
@@ -267,73 +271,6 @@ def pair_tests(a: Analysis, coupling: dict[str, Any] | None, kint: np.ndarray, t
 
 
 # ─────────────────────────────────────────────────────────────────────────────
-# Local information at the representative run
-# ─────────────────────────────────────────────────────────────────────────────
-
-def local_information(a: Analysis, run: int | None = None) -> dict[str, Any]:
-    """
-    Gauss-Newton information of the cost at one run (the medoid by default).
-
-    J[cell, i] = dD_cell / d ln P_i by central differences through the run's own forward model;
-    sigma^2 = best run's residual sum of squares / (measured cells - fitted residues).
-    """
-    if a.predictor is None:
-        raise ValueError(a.predictor_error or "The forward model is unavailable for this run.")
-    exp = a.bundle.experimental
-    t = np.asarray(exp.times_hr, float)
-    valid = np.isfinite(exp.dexp)
-    run = a.medoid if run is None else int(run)
-    x0 = a.reps.lnp[run].astype(float)
-    free = np.where(a.free)[0]
-    pred = a.predictor.predict
-    J = np.empty((int(valid.sum()), free.size))
-    for c, j in enumerate(free):
-        up, dn = x0.copy(), x0.copy()
-        up[j] += FD_STEP
-        dn[j] -= FD_STEP
-        J[:, c] = ((pred(up, t) - pred(dn, t)) / (2 * FD_STEP))[valid]
-    best = a.reps.best
-    resid = (pred(a.reps.lnp[best].astype(float), t) - exp.dexp)[valid]
-    dof = max(resid.size - free.size, 1)
-    sigma2 = float(np.sum(resid ** 2) / dof)
-    F = J.T @ J / sigma2
-    w, V = np.linalg.eigh(F)
-    floor = max(w.max(), 0.0) * EIG_FLOOR
-    zero = w <= floor
-    winv = np.where(zero, 0.0, 1.0 / np.where(zero, 1.0, w))
-    cov = (V * winv) @ V.T
-    se = np.sqrt(np.maximum(np.diag(cov), 0.0))
-    se = np.where((np.abs(V[:, zero]) > 1e-3).any(axis=1), np.inf, se)   # touches a zero-information direction
-    diag = np.diag(F)
-    own = np.where(diag > 0, 1.0 / np.sqrt(np.where(diag > 0, diag, 1.0)), np.inf)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        d = np.sqrt(np.diag(cov))
-        corr = cov / np.outer(d, d)
-    corr[~np.isfinite(corr)] = np.nan
-    np.fill_diagonal(corr, 1.0)
-    return {"run": run, "free": free, "se": se, "own_se": own, "corr": corr, "sigma": float(np.sqrt(sigma2)),
-            "n_cells": int(resid.size), "n_zero_directions": int(zero.sum())}
-
-
-def mantel(observed: np.ndarray, predicted: np.ndarray, n_perm: int = N_MANTEL, seed: int = 0) -> dict[str, Any]:
-    """Pearson correlation of two residue-correlation matrices (upper triangles) with a label-permutation p."""
-    ok = np.isfinite(np.diag(observed)) & np.isfinite(np.diag(predicted))
-    o, p = observed[np.ix_(ok, ok)], predicted[np.ix_(ok, ok)]
-    n = o.shape[0]
-    if n < 4:
-        return {"r": None, "p": None, "n_residues": int(n)}
-    iu = np.triu_indices(n, 1)
-    r0 = float(np.corrcoef(o[iu], p[iu])[0, 1])
-    rng = np.random.default_rng(seed)
-    hits = 0
-    for _ in range(n_perm):
-        q = rng.permutation(n)
-        if np.corrcoef(o[iu], p[np.ix_(q, q)][iu])[0, 1] >= r0:
-            hits += 1
-    return {"r": r0, "p": (hits + 1) / (n_perm + 1), "n_residues": int(n), "n_perm": n_perm}
-
-
-# ─────────────────────────────────────────────────────────────────────────────
 # Everything, per residue
 # ─────────────────────────────────────────────────────────────────────────────
 
@@ -358,26 +295,6 @@ def diagnose(a: Analysis, coupling: dict[str, Any] | None = None) -> dict[str, A
         for r, o in ((pr["res_a"], pr["res_b"]), (pr["res_b"], pr["res_a"])):
             (swapped if pr["swap"] and r in moved else linked).setdefault(r, []).append(o)
 
-    loc = local_information(a)
-    pos = {int(j): k for k, j in enumerate(loc["free"])}
-    xb = reps.lnp[a.basis][:, loc["free"]]
-    sd = xb.std(axis=0)
-    with np.errstate(invalid="ignore", divide="ignore"):
-        obs = np.corrcoef(np.where(sd > 1e-9, xb, np.nan).T)
-    test = mantel(obs, loc["corr"])
-    ens_pairs = []
-    for i in range(len(loc["free"])):
-        for k in range(i + 1, len(loc["free"])):
-            if np.isfinite(obs[i, k]) and obs[i, k] <= PARTNER_R:
-                ens_pairs.append({"res_a": int(loc["free"][i]) + 1, "res_b": int(loc["free"][k]) + 1,
-                                  "ensemble_r": float(obs[i, k]), "local_r": float(loc["corr"][i, k])})
-    test["ensemble_pairs"] = ens_pairs
-    test["residues"] = (loc["free"] + 1).tolist()
-    test["local_corr"] = np.round(loc["corr"], 3)
-    test["ensemble_corr"] = np.round(obs, 3)
-    test["predicted_share"] = (float(np.mean([p["local_r"] <= PARTNER_R for p in ens_pairs]))
-                               if ens_pairs else None)
-
     rows = []
     for j in range(n):
         r = j + 1
@@ -386,11 +303,6 @@ def diagnose(a: Analysis, coupling: dict[str, Any] | None = None) -> dict[str, A
             rows.append(row)
             continue
         blk = by_res.get(r)
-        k = pos[j]
-        se, own = float(loc["se"][k]), float(loc["own_se"][k])
-        partners = sorted(((int(loc["free"][q]) + 1, float(loc["corr"][k, q])) for q in range(len(loc["free"]))
-                           if q != k and np.isfinite(loc["corr"][k, q]) and loc["corr"][k, q] <= PARTNER_R),
-                          key=lambda z: z[1])
         groups = [{"centre": c["centre"], "share": c["share"],
                    "side": window_side(c["centre"], win_lo[j], win_hi[j])} for c in a.camps[j]]
         sides = sorted({g["side"] for g in groups} - {"inside"})
@@ -404,13 +316,8 @@ def diagnose(a: Analysis, coupling: dict[str, Any] | None = None) -> dict[str, A
             causes.append("swap")
         if sides:
             causes.append("window")
-        lost = kept is not None and kept <= SURVIVAL_LOST
-        if lost:
+        if kept is not None and kept <= SURVIVAL_LOST:
             causes.append("back-exchange")
-        if np.isfinite(own) and own <= AGREE_WINDOW < se:
-            causes.append("confounded")
-        if own > AGREE_WINDOW and not sides and not lost:
-            causes.append("weak")
         if on_floor and not sides:
             causes.append("unprotected")
         if r in linked:
@@ -426,26 +333,22 @@ def diagnose(a: Analysis, coupling: dict[str, Any] | None = None) -> dict[str, A
             "t_first_min": float(t_first[j] * 60.0), "t_last_min": float(t_last[j] * 60.0),
             "window": [float(win_lo[j]), float(win_hi[j])],
             "groups": groups, "window_sides": sides,
-            "local_se": se, "own_se": own,
-            "inflation": float((se / own) ** 2) if np.isfinite(se) and np.isfinite(own) and own > 0 else None,
-            "partners": [{"residue": p, "r": v} for p, v in partners[:6]],
             "survival": None if kept is None else float(kept),
             "swapped_with": sorted(swapped.get(r, [])),
             "linked": sorted(linked.get(r, [])),
             "causes": causes,
         })
+        row["main_cause"] = main_cause(causes, groups)
+        row["family"] = FAMILY.get(row["main_cause"])
         rows.append(row)
 
     undetermined = [x for x in rows if "causes" in x and x["class"] != "determined"]
     counts = {c: int(sum(c in x["causes"] for x in undetermined)) for c in CAUSES}
     return {
         "residues": rows, "blocks": blocks, "pairs": pairs, "bounds": [lb, ub],
-        "local": {"run": reps.stems[loc["run"]], "sigma": loc["sigma"], "unit": a.bundle.uptake_scale,
-                  "n_cells": loc["n_cells"], "n_zero_directions": loc["n_zero_directions"]},
-        "mantel": test,
-        "n_undetermined": len(undetermined), "cause_counts": counts,
+        "n_undetermined": len(undetermined), "cause_counts": counts, "families": FAMILY,
         "rules": {"fast_fraction": FAST_FRACTION, "slow_fraction": SLOW_FRACTION,
                   "block_trade_ratio": BLOCK_TRADE_RATIO, "resolution": AGREE_WINDOW,
-                  "partner_r": PARTNER_R, "state_min_share": STATE_MIN_SHARE,
+                  "state_min_share": STATE_MIN_SHARE,
                   "survival_lost": SURVIVAL_LOST},
     }

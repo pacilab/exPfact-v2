@@ -7,9 +7,8 @@ Licensed under the GNU General Public License v2.0 (GPL-2.0).
 Description:
     Synthetic cases pin down each test on data whose answer is known by
     construction: the labelling-window limits are where 95% and 5% of the
-    label has exchanged, a swap of two rates is recognised as a
-    reassignment and a genuine change is not, and the Mantel test finds a
-    matrix in itself and nothing in noise. On GR1 the end-to-end analysis
+    label has exchanged, and a swap of two rates is recognised as a
+    reassignment and a genuine change is not. On GR1 the end-to-end analysis
     must recover the reassignments and the back-exchange loss that the
     ensemble study found by hand.
 """
@@ -89,16 +88,6 @@ def test_rates_beyond_the_window_cannot_be_ordered():
     assert lr[0] == lr[1]
 
 
-def test_mantel_finds_a_matrix_in_itself_and_nothing_in_noise():
-    rng = np.random.default_rng(3)
-    z = rng.normal(size=(40, 12))
-    m = np.corrcoef(z.T)
-    same = rv.mantel(m, m, n_perm=199)
-    assert same["r"] > 0.999 and same["p"] <= 0.01
-    other = np.corrcoef(rng.normal(size=(40, 12)).T)
-    assert rv.mantel(m, other, n_perm=199)["p"] > 0.05
-
-
 @requires_gr1
 def test_gr1_reassignments_and_back_exchange_loss():
     a = ident.analyse(load_run(str(GR1)), keep_p=0.05, runs="all")
@@ -111,5 +100,10 @@ def test_gr1_reassignments_and_back_exchange_loss():
     assert 15 in rows[13]["swapped_with"]
     # S2 loses its label to back-exchange in every peptide that reports it
     assert "back-exchange" in rows[2]["causes"]
+    # the main reason: back-exchange outranks the block for S2, W37 sits below its window, E47 is unprotected
+    assert rows[2]["main_cause"] == "back-exchange" and rows[2]["family"] == "out_of_reach"
+    assert rows[37]["main_cause"] == "window"
+    assert rows[47]["main_cause"] == "unprotected" and rows[47]["family"] == "real"
+    assert rows[12]["main_cause"] is None                      # determined: nothing to explain
     # every undetermined residue gets a cause; at most a few stay unexplained
     assert d["cause_counts"]["unexplained"] <= 2

@@ -52,7 +52,7 @@ def coupling(body: IdentifiabilityRequest) -> dict:
 
 @router.post("/resolvability")
 def resolvability_(body: IdentifiabilityRequest) -> dict:
-    """Why each residue is or is not determined: blocks, swaps, time window, back-exchange, local information."""
+    """Why each residue is or is not determined: blocks, swaps, time window, back-exchange, unprotected."""
     analysis = _analysis(body)
     try:
         return jsonable(resolvability.diagnose(analysis, ident.coupling(analysis)))
