@@ -411,11 +411,11 @@ class UtilitiesPage:
     def __init__(self, app):
         self.app = app
         self.views = {"dynamx": DynamXView(app), "cv": CVView(app), "stats": StatsView(app),
-                      "clustering": ClusteringView(app), "generate": GenerateView(app), "hxms": HXMSView(app)}
+                      "generate": GenerateView(app), "hxms": HXMSView(app)}  # ClusteringView hidden
         for v in self.views.values():
             app.register_run_button(v.run_btn)
         self.switch = Choice([("dynamx", "DynamX"), ("cv", "Cross validation"), ("stats", "Statistics"),
-                              ("clustering", "Clustering"), ("generate", "Generate data"), ("hxms", "HXMS")],
+                              ("generate", "Generate data"), ("hxms", "HXMS")],
                              "dynamx", on_change=self._switch)
         self.stack = ft.Stack([ft.Container(v.control, expand=True, visible=k == "dynamx")
                                for k, v in self.views.items()], expand=True)
