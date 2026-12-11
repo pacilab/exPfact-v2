@@ -58,7 +58,10 @@ class ResolutionSection(_Section):
         self.control = self.body
         self.task(self._load)
         self.ctx.state.on("theme", self._redraw)
-        self.ctx.state.on("reference", lambda: self.task(self._load))
+        self.ctx.state.on("reference", self._reload)   # bound method: held weakly, so old sections drop out
+
+    def _reload(self):
+        self.task(self._load)
 
     def on_error(self, msg):
         self.body.controls = [notice(msg, "error")]
@@ -84,7 +87,7 @@ class ResolutionSection(_Section):
         und = [r for r in rows if r["class"] != "determined"]
         explained = sum(1 for r in und if set(r["causes"]) & MECHANISMS)
         n_stack = max([len(r["causes"]) for r in und] or [1])
-        self.tracks = Chart(self.ctx, height=110 + 30 * n_stack + (230 if self.ref else 40), residue_axis=True,
+        self.tracks = Chart(self.ctx, height=250 + 30 * n_stack + (230 if self.ref else 40), residue_axis=True,
                             name=f"{self.ds.label}_why_not_determined")
         out = [verdict([
             b(f"{explained} of {n_und} "), s("residues the data do not determine have a physical cause: "),
@@ -235,7 +238,7 @@ class ResolutionSection(_Section):
                 ax3.spines[["top", "right"]].set_visible(False)
                 ax3.tick_params(labelsize=7)
                 ax3.xaxis.label.set_size(8)
-            # legend above the strip
+            # legend under the plot
             present = {row["class"] for row in table}
             handles = [Patch(color=t.classes[c], label=CLASS_LABEL[c]) for c in FITTED if c in present]
             handles += [Patch(facecolor=t.surface_raised, edgecolor=t.muted, hatch="////", label="not fitted"),
@@ -248,12 +251,12 @@ class ResolutionSection(_Section):
             if has_diff:
                 handles += [Line2D([], [], ls="", marker="o", ms=3, color=t.text, label=f"residue with {ref_label} value"),
                             Patch(color=t.surface_sunken, label=f"within $\\pm$1 $\\ln P$ of {ref_label}")]
-            ax1.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.0, 1.02), ncol=4, fontsize=6.5,
-                       frameon=False, borderaxespad=0)
+            fig.legend(handles=handles, loc="lower left", bbox_to_anchor=(0.09, 0.01), ncol=2, fontsize=9,
+                       frameon=False, borderaxespad=0, handlelength=1.6, columnspacing=1.5)
             h_in = fig.get_figheight()
-            legend_in = 0.16 * math.ceil(len(handles) / 4) + 0.12
-            fig.subplots_adjust(left=0.09, right=0.99, top=max(0.3, 1 - legend_in / h_in),
-                                bottom=min(0.45, 0.42 / h_in))
+            legend_in = 0.21 * math.ceil(len(handles) / 2) + 0.1
+            fig.subplots_adjust(left=0.09, right=0.99, top=1 - 0.12 / h_in,
+                                bottom=min(0.7, (legend_in + 0.5) / h_in))
 
             def hover(ev):
                 if ev.xdata is None:
